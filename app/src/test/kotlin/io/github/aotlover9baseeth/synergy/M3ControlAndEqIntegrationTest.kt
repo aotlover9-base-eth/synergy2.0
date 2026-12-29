@@ -2,7 +2,6 @@ package io.github.aotlover9baseeth.synergy
 
 import io.github.aotlover9baseeth.synergy.audio.AudioEffectAdapterFactory
 import io.github.aotlover9baseeth.synergy.audio.AudioEffectSessionAdapter
-import io.github.aotlover9baseeth.synergy.audio.EqEngineTarget
 import io.github.aotlover9baseeth.synergy.audio.PhoneEqBackendKind
 import io.github.aotlover9baseeth.synergy.audio.PhoneEqEngine
 import io.github.aotlover9baseeth.synergy.audio.PhoneEqParameters
@@ -40,6 +39,7 @@ import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessage
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessageType
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiOpcode
 import io.github.aotlover9baseeth.synergy.ui.state.DeviceDetailViewModel
+import io.github.aotlover9baseeth.synergy.ui.state.EqEngineTarget
 import io.github.aotlover9baseeth.synergy.ui.state.EqualizerViewModel
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
