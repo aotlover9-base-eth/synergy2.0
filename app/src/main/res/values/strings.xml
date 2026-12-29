@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Synergy</string>
+    <string name="copied_redacted_report">Redacted report copied</string>
+    <string name="bluetooth_settings_unavailable">Unable to open Bluetooth settings</string>
 </resources>

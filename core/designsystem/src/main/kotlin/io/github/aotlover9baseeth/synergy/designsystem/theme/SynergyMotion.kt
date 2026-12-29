@@ -2,7 +2,12 @@ package io.github.aotlover9baseeth.synergy.designsystem.theme
 
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.InfiniteRepeatableSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -60,4 +65,12 @@ object SynergyMotion {
     @Composable
     fun <T> effectsSlow(): FiniteAnimationSpec<T> =
         if (isReducedMotion()) snap() else MaterialTheme.motionScheme.slowEffectsSpec()
+
+    fun ringPulseSpec(): InfiniteRepeatableSpec<Float> = infiniteRepeatable(
+        animation = tween(
+            durationMillis = RADAR_SWEEP_DURATION_MS,
+            easing = LinearEasing,
+        ),
+        repeatMode = RepeatMode.Restart,
+    )
 }

@@ -1,0 +1,6 @@
+# M1 Step 4 — All M1 Screens, Shared-Element Navigation, and Static Audit
+
+- Built `OnboardingScreen`, `HomeScreen` (all 8 `DemoHomeScenario` states + pull-to-refresh + staggered cards), `DeviceDetailScreen` (battery rings, noise switch + strength, sound preview, capability-gated extras, expandable Device Info + collapsed More Details, Rename/Find/Why/Kind modals), `EqualizerScreen` (Curve & Slider views, Device vs Phone engine separation, stacking warning, 16 presets + custom CRUD/JSON, Phone DSP extras & "Test it" toggle), `ScanScreen` (`ScanRadar` + `ConnectBurst`), `SettingsScreen` (themes, palettes, toggles, OEM battery help, licenses/credits, long-press version), `DiagnosticsScreen` (redacted log filter & share), and `ConnectPopupCard` (overshoot + velocity swipe-to-dismiss).
+- Wired `SynergyContainer`, `SynergyNavHost` (`SharedTransitionLayout` + predictive back), `MainActivity`, and `strings.xml`.
+- Leader cross-file static review caught and fixed 3 minor `1.dp` border literals in `EqualizerScreen.kt` (replaced with `SynergyTheme.spacing.hairline`), 1 `tween(` in `DeviceDetailScreen.kt` (replaced with `SynergyMotion.ringPulseSpec()`), and wired `onToggleMicVisualizer` in `SynergyNavHost.kt`. Zero hardcoded colors/dp/durations/TODOs remain in `:app`.
+- Tagged `m1-rc1` for GitHub Actions `test lintDebug assembleRelease`.
