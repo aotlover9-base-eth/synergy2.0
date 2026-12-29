@@ -566,8 +566,9 @@ private fun EngineTargetSection(
                 animationSpec = SynergyMotion.effectsFast(),
                 label = "eq_target_thumb_color",
             )
-            val segmentClipShape = remember(SynergyTheme.radii.segmentSelected) {
-                RoundedCornerShape(SynergyTheme.radii.segmentSelected)
+            val segmentCorner = SynergyTheme.radii.segmentSelected
+            val segmentClipShape = remember(segmentCorner) {
+                RoundedCornerShape(segmentCorner)
             }
             val zeroRadius = SynergyTheme.radii.zero
 

@@ -391,8 +391,9 @@ fun NoiseModeSwitch(
         animationSpec = SynergyMotion.spatialFast(),
         label = "noise_thumb_corner",
     )
-    val segmentClipShape = remember(SynergyTheme.radii.segmentSelected) {
-        RoundedCornerShape(SynergyTheme.radii.segmentSelected)
+    val segmentCorner = SynergyTheme.radii.segmentSelected
+    val segmentClipShape = remember(segmentCorner) {
+        RoundedCornerShape(segmentCorner)
     }
     val isPendingActive = activeMode == pendingMode
 

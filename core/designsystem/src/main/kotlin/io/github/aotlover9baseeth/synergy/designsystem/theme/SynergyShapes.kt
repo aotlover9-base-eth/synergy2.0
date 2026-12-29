@@ -6,7 +6,6 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,8 +31,8 @@ val SynergyShapes: Shapes = Shapes(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun cookieBackdropShape(): Shape = remember { MaterialShapes.Cookie12Sided.toShape() }
+fun cookieBackdropShape(): Shape = MaterialShapes.Cookie12Sided.toShape()
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun sunnyBurstShape(): Shape = remember { MaterialShapes.Sunny.toShape() }
+fun sunnyBurstShape(): Shape = MaterialShapes.Sunny.toShape()
