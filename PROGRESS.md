@@ -1,24 +1,24 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M0 — Toolchain proof** (in progress)
+- **M0 — Toolchain proof** (triggering `m0-rc1` CI gate)
 
 ## Completed
 - [x] Git repository initialized (`main`) with repo-local GitHub noreply email (`235299180+aotlover9-base-eth@users.noreply.github.com`)
 - [x] `.gitignore`, `LICENSE` (`AGPL-3.0-or-later`), `AGENTS.md`, `PROGRESS.md` created
+- [x] Public GitHub repo `aotlover9-base-eth/synergy2.0` created and pushed
+- [x] Signing secrets configured from `~/.synergy-signing/synergy-release.p12`
+- [x] `gradle/libs.versions.toml`, `gradle.properties`, `settings.gradle.kts`, `build.gradle.kts`, `.github/workflows/build.yml` added
+- [x] All 5 modules (`:core:protocol`, `:core:bluetooth`, `:core:designsystem`, `:core:audio`, `:app`) scaffolded with unit tests and blank M0 default-Material-3 launcher
 
 ## Next
-- [ ] Create public GitHub repo `synergy2.0` and push initial foundation commit
-- [ ] Set signing secrets on `synergy2.0` reusing `~/.synergy-signing/synergy-release.p12`
-- [ ] Create `gradle/libs.versions.toml`, `settings.gradle.kts`, root `build.gradle.kts`, `gradle.properties`
-- [ ] Scaffold 5 modules (`:app`, `:core:designsystem`, `:core:protocol`, `:core:bluetooth`, `:core:audio`) + blank M0 default-Material-3 launcher
-- [ ] Add `.github/workflows/build.yml` and trigger M0 gate tag `m0-rc1`
-- [ ] Download & review Stitch project `3741821407341250031` and produce detailed refinement prompt for owner
+- [ ] Wait for `m0-rc1` GitHub Actions run (`test`, `lintDebug`, `assembleRelease`, GitHub release)
+- [ ] Complete Stitch UI HTML review and generate detailed Stitch refinement prompt for owner
 - [ ] After M0 CI is green, write `docs/DESIGN.md` and stop for owner approval
 
 ## Open Problems & Risks
-- Local `gradle` is not installed; CI uses `gradle/actions/setup-gradle@v6` (`gradle-version: '9.9.4'`) and generates/provides the Gradle environment without hand-writing `gradle-wrapper.jar`.
+- Local `gradle` is not installed; CI uses `gradle/actions/setup-gradle@v6` (`gradle-version: '9.9.4'`).
 - Hardware-specific `[VERIFY]` items (Redmi Buds 6 UUIDs/handshake/EQ config `37`, active codec API, phone EQ session attachment, `RECORD_AUDIO` visualizer) remain unverified until M2/M3 hardware testing.
 
 ## Hardware Test Results
-- None yet (M0 in progress).
+- None yet (M0 CI gate pending).
