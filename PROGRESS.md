@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M3 — Vendor control and Equalizer:** Completed Step 2 (`:app` live vendor sessions, `PhoneEqEngine` & Device EQ wiring, companion-app conflict retry UI, redacted hex diagnostics, and `M3ControlAndEqIntegrationTest`); triggering `m3-rc1` CI gate.
+- **M3 — Vendor control and Equalizer:** Fixed the two `:app` Kotlin compile errors from `m3-rc1` (`52568120678`, where all `:core:*` tests & lint passed) and cleaned up `PhoneEqEngine` warnings; triggering `m3-rc2`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -10,10 +10,11 @@
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Step 1 (`:core:bluetooth` & `:core:audio`):** Added `RfcommTransport`, `SerializedCommandQueue`, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, `PhoneEqEngine`, `EqTestAudioPlayer`, and full unit test suites
 - [x] **M3 Step 2 (`:app`):** Wired live vendor sessions, `PhoneEqEngine`, `EqTestAudioPlayer`, `MODIFY_AUDIO_SETTINGS`, companion-app conflict retry controls, redacted hex frame diagnostics, and `M3ControlAndEqIntegrationTest`
+- [x] Fixed `m3-rc1` compile errors (`LiveBluetoothRepository.lastError` smart-cast, `SynergyViewModels` `asStateFlow` import)
 
 ## Next
-- [ ] Verify `m3-rc1` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
-- [ ] Install `m3-rc1` release APK on `f86d51c1` and run owner M3 hardware verification (Buds2, Redmi Buds 6, Bluetooth speaker)
+- [ ] Verify `m3-rc2` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m3-rc2` release APK on `f86d51c1` and run owner M3 hardware verification (Buds2, Redmi Buds 6, Bluetooth speaker)
 - [ ] **M4 — Extras, polish, release:** Foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect pop-up, auto-EQ on connect, baseline profile, R8 rules, `README.md`, `CHANGELOG.md` -> `v1.0.0`
 
 ## Open Problems & Risks

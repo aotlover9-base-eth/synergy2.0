@@ -739,8 +739,9 @@ class LiveBluetoothRepository(
         }
 
         val initialState = session.state.value
-        if (!initialState.isConnected && initialState.lastError != null) {
-            val reason = MacRedactor.redactLogs(initialState.lastError)
+        val sessionLastError = initialState.lastError
+        if (!initialState.isConnected && sessionLastError != null) {
+            val reason = MacRedactor.redactLogs(sessionLastError)
             closeQuietly(session)
             synchronized(sessionLock) {
                 val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)

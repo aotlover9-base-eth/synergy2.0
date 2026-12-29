@@ -196,11 +196,27 @@ class AndroidAudioEffectSessionAdapter private constructor(
     override fun close() {
         if (closed) return
         closed = true
-        runCatching { dynamicsProcessing?.release() }
-        runCatching { equalizer?.release() }
-        runCatching { bassBoost?.release() }
+        try {
+            dynamicsProcessing?.release()
+        } catch (_: RuntimeException) {
+            // Best-effort release on close.
+        }
+        try {
+            equalizer?.release()
+        } catch (_: RuntimeException) {
+            // Best-effort release on close.
+        }
+        try {
+            bassBoost?.release()
+        } catch (_: RuntimeException) {
+            // Best-effort release on close.
+        }
         @Suppress("DEPRECATION")
-        runCatching { virtualizer?.release() }
+        try {
+            virtualizer?.release()
+        } catch (_: RuntimeException) {
+            // Best-effort release on close.
+        }
     }
 
     companion object {
@@ -239,7 +255,11 @@ class AndroidAudioEffectSessionAdapter private constructor(
                 backend = PhoneEqBackendKind.DYNAMICS_PROCESSING
             } catch (e: RuntimeException) {
                 dpFailure = e
-                runCatching { dp?.release() }
+                try {
+                    dp?.release()
+                } catch (_: RuntimeException) {
+                    // Best-effort cleanup after failure.
+                }
                 dp = null
             }
 
@@ -248,7 +268,11 @@ class AndroidAudioEffectSessionAdapter private constructor(
                     eq = Equalizer(0, audioSessionId)
                     backend = PhoneEqBackendKind.EQUALIZER
                 } catch (e: RuntimeException) {
-                    runCatching { eq?.release() }
+                    try {
+                        eq?.release()
+                    } catch (_: RuntimeException) {
+                        // Best-effort cleanup after failure.
+                    }
                     val message = buildString {
                         append("Failed to attach DynamicsProcessing")
                         dpFailure?.message?.let { append(" ($it)") }
@@ -280,11 +304,19 @@ class AndroidAudioEffectSessionAdapter private constructor(
                 if (effect.strengthSupported) {
                     effect
                 } else {
-                    runCatching { effect.release() }
+                    try {
+                        effect.release()
+                    } catch (_: RuntimeException) {
+                        // Best-effort release when unsupported.
+                    }
                     null
                 }
             } catch (_: RuntimeException) {
-                runCatching { effect?.release() }
+                try {
+                    effect?.release()
+                } catch (_: RuntimeException) {
+                    // Best-effort cleanup after constructor failure.
+                }
                 null
             }
         }
@@ -297,11 +329,19 @@ class AndroidAudioEffectSessionAdapter private constructor(
                 if (effect.strengthSupported) {
                     effect
                 } else {
-                    runCatching { effect.release() }
+                    try {
+                        effect.release()
+                    } catch (_: RuntimeException) {
+                        // Best-effort release when unsupported.
+                    }
                     null
                 }
             } catch (_: RuntimeException) {
-                runCatching { effect?.release() }
+                try {
+                    effect?.release()
+                } catch (_: RuntimeException) {
+                    // Best-effort cleanup after constructor failure.
+                }
                 null
             }
         }
@@ -595,7 +635,7 @@ class PhoneEqEngine(
     private fun closeSessionLocked(sessionId: Int) {
         val removed = activeSessions.remove(sessionId)
         if (removed != null) {
-            runCatching { removed.adapter.close() }
+            closeAdapterQuietly(removed.adapter)
         }
         if (activeSessions.isEmpty()) {
             if (allowSessionZeroFallback) {
@@ -625,15 +665,23 @@ class PhoneEqEngine(
     private fun detachSessionZeroLocked() {
         val zero = sessionZeroAdapter ?: return
         sessionZeroAdapter = null
-        runCatching { zero.close() }
+        closeAdapterQuietly(zero)
     }
 
     private fun closeAllAdaptersLocked() {
         activeSessions.values.forEach { entry ->
-            runCatching { entry.adapter.close() }
+            closeAdapterQuietly(entry.adapter)
         }
         activeSessions.clear()
         detachSessionZeroLocked()
+    }
+
+    private fun closeAdapterQuietly(adapter: AudioEffectSessionAdapter) {
+        try {
+            adapter.close()
+        } catch (_: Exception) {
+            // Best-effort adapter cleanup.
+        }
     }
 
     private fun registerReceiverLocked() {
@@ -656,7 +704,11 @@ class PhoneEqEngine(
         if (!receiverRegistered) return
         val appContext = context?.applicationContext ?: context
         if (appContext != null) {
-            runCatching { appContext.unregisterReceiver(sessionReceiver) }
+            try {
+                appContext.unregisterReceiver(sessionReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Receiver already unregistered.
+            }
         }
         receiverRegistered = false
     }
@@ -754,7 +806,11 @@ class EqTestAudioPlayer : AutoCloseable {
                     .build()
                 val written = track.write(samples, 0, samples.size)
                 if (written <= 0) {
-                    runCatching { track.release() }
+                    try {
+                        track.release()
+                    } catch (_: RuntimeException) {
+                        // Best-effort release on write failure.
+                    }
                     return
                 }
                 track.setLoopPoints(0, samples.size, -1)
