@@ -2,6 +2,7 @@ package io.github.aotlover9baseeth.synergy.data
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -10,9 +11,13 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.bluetooth.AndroidBluetoothInventory
 import io.github.aotlover9baseeth.synergy.bluetooth.AndroidRfcommConnector
@@ -100,6 +105,7 @@ class LiveBluetoothRepository(
     private val scanLock = Any()
     private var activeScanner: BluetoothLeScanner? = null
     private var activeScanCallback: ScanCallback? = null
+    private var activeDiscoveryReceiver: BroadcastReceiver? = null
     private var scanTimeoutJob: Job? = null
 
     @Volatile
@@ -206,15 +212,16 @@ class LiveBluetoothRepository(
     }
 
     /**
-     * Starts a BLE scan on [ioDispatcher] after checking [Manifest.permission.BLUETOOTH_SCAN]
-     * and [Manifest.permission.BLUETOOTH_CONNECT], auto-stopping after 12 seconds.
+     * Starts both BLE scanning and Classic Bluetooth inquiry on [ioDispatcher] after checking
+     * [Manifest.permission.BLUETOOTH_SCAN] and [Manifest.permission.BLUETOOTH_CONNECT],
+     * auto-stopping after 12 seconds.
      */
     suspend fun startScan(audioOnly: Boolean) = withContext(ioDispatcher) {
         if (!hasScanAndConnectPermissions()) {
             appendLog(
                 level = DiagnosticLevel.WARN,
                 tag = TAG,
-                message = "BLUETOOTH_SCAN or BLUETOOTH_CONNECT permission missing; BLE scan skipped.",
+                message = "BLUETOOTH_SCAN or BLUETOOTH_CONNECT permission missing; scan skipped.",
             )
             return@withContext
         }
@@ -224,17 +231,7 @@ class LiveBluetoothRepository(
             appendLog(
                 level = DiagnosticLevel.WARN,
                 tag = TAG,
-                message = "Bluetooth adapter disabled or unavailable; BLE scan skipped.",
-            )
-            return@withContext
-        }
-
-        val scanner = adapter.bluetoothLeScanner
-        if (scanner == null) {
-            appendLog(
-                level = DiagnosticLevel.WARN,
-                tag = TAG,
-                message = "BluetoothLeScanner unavailable; BLE scan skipped.",
+                message = "Bluetooth adapter disabled or unavailable; scan skipped.",
             )
             return@withContext
         }
@@ -244,20 +241,27 @@ class LiveBluetoothRepository(
         scanAudioOnly = audioOnly
         _scannedDevices.value = emptyMap()
 
-        val callback = createScanCallback()
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .build()
+        val scanner = adapter.bluetoothLeScanner
+        val callback = if (scanner != null) createScanCallback() else null
+        val bleStarted = if (scanner != null && callback != null) {
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            startBleScanSafely(scanner, settings, callback)
+        } else {
+            false
+        }
 
-        val started = startBleScanSafely(scanner, settings, callback)
-        if (!started) {
+        val classicStarted = startClassicDiscoverySafely(adapter)
+
+        if (!bleStarted && !classicStarted) {
             _isScanning.value = false
             return@withContext
         }
 
         synchronized(scanLock) {
-            activeScanner = scanner
-            activeScanCallback = callback
+            activeScanner = if (bleStarted) scanner else null
+            activeScanCallback = if (bleStarted) callback else null
             _isScanning.value = true
             scanTimeoutJob?.cancel()
             scanTimeoutJob = scope.launch {
@@ -265,7 +269,7 @@ class LiveBluetoothRepository(
                 appendLog(
                     level = DiagnosticLevel.INFO,
                     tag = TAG,
-                    message = "BLE scan auto-stopped after 12 seconds.",
+                    message = "Bluetooth scan auto-stopped after 12 seconds.",
                 )
                 stopScanInternal(logStop = false)
             }
@@ -274,12 +278,12 @@ class LiveBluetoothRepository(
         appendLog(
             level = DiagnosticLevel.INFO,
             tag = TAG,
-            message = "Started BLE scan (audioOnly=$audioOnly).",
+            message = "Started scan (audioOnly=$audioOnly, ble=$bleStarted, classic=$classicStarted).",
         )
     }
 
     /**
-     * Stops any active BLE scan and cancels the auto-stop timer.
+     * Stops any active BLE scan or Classic discovery and cancels the auto-stop timer.
      */
     fun stopScan() {
         stopScanInternal(logStop = true)
@@ -287,8 +291,10 @@ class LiveBluetoothRepository(
 
     /**
      * Initiates a [CompanionDeviceManager] association request and logs the redacted outcome.
+     * Stops Synergy's active BLE/Classic scan first so it does not contend with the system chooser.
      */
     suspend fun requestCompanionAssociation(audioOnly: Boolean): PairingLaunchResult {
+        stopScanInternal(logStop = false)
         val result = pairingManager.requestAssociation(audioOnly = audioOnly)
         when (result) {
             is PairingLaunchResult.PendingUserConsent -> appendLog(
@@ -1005,6 +1011,7 @@ class LiveBluetoothRepository(
     private fun stopScanInternal(logStop: Boolean) {
         val scanner: BluetoothLeScanner?
         val callback: ScanCallback?
+        val discoveryReceiver: BroadcastReceiver?
         val wasScanning: Boolean
 
         synchronized(scanLock) {
@@ -1012,21 +1019,171 @@ class LiveBluetoothRepository(
             scanTimeoutJob = null
             scanner = activeScanner
             callback = activeScanCallback
-            wasScanning = _isScanning.value || callback != null
+            discoveryReceiver = activeDiscoveryReceiver
+            wasScanning = _isScanning.value || callback != null || discoveryReceiver != null
             activeScanner = null
             activeScanCallback = null
+            activeDiscoveryReceiver = null
             _isScanning.value = false
         }
 
         if (scanner != null && callback != null) {
             stopScanSafely(scanner, callback)
         }
+        if (discoveryReceiver != null) {
+            unregisterDiscoveryReceiverSafely(discoveryReceiver)
+            cancelDiscoverySafely()
+        }
         if (logStop && wasScanning) {
             appendLog(
                 level = DiagnosticLevel.INFO,
                 tag = TAG,
-                message = "Stopped BLE scan.",
+                message = "Stopped Bluetooth scan.",
             )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startClassicDiscoverySafely(adapter: BluetoothAdapter): Boolean {
+        if (!hasScanAndConnectPermissions()) return false
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothDevice.ACTION_FOUND -> handleClassicFoundIntent(intent)
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        val hasBle = synchronized(scanLock) { activeScanCallback != null }
+                        if (!hasBle) {
+                            stopScanInternal(logStop = false)
+                        }
+                    }
+                }
+            }
+        }
+        return try {
+            val filter = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_FOUND)
+                addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            }
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            synchronized(scanLock) {
+                activeDiscoveryReceiver = receiver
+            }
+            if (adapter.isDiscovering) {
+                adapter.cancelDiscovery()
+            }
+            val started = adapter.startDiscovery()
+            if (!started) {
+                synchronized(scanLock) {
+                    if (activeDiscoveryReceiver === receiver) {
+                        activeDiscoveryReceiver = null
+                    }
+                }
+                unregisterDiscoveryReceiverSafely(receiver)
+            }
+            started
+        } catch (se: SecurityException) {
+            unregisterDiscoveryReceiverSafely(receiver)
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = "SecurityException starting Classic discovery: ${se.message}",
+            )
+            false
+        } catch (re: RuntimeException) {
+            unregisterDiscoveryReceiverSafely(receiver)
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = "Failed to start Classic discovery: ${re.message}",
+            )
+            false
+        }
+    }
+
+    private fun unregisterDiscoveryReceiverSafely(receiver: BroadcastReceiver) {
+        try {
+            appContext.unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver already unregistered.
+        }
+    }
+
+    private fun handleClassicFoundIntent(intent: Intent) {
+        if (!hasScanAndConnectPermissions()) return
+        val btDevice = IntentCompat.getParcelableExtra(
+            intent,
+            BluetoothDevice.EXTRA_DEVICE,
+            BluetoothDevice::class.java,
+        ) ?: return
+        val address = readAddressSafely(btDevice) ?: return
+        val deviceId = MacRedactor.stableDeviceId(address)
+
+        val extraName = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)?.takeIf { it.isNotBlank() }
+        val name = extraName ?: readDisplayNameSafely(btDevice)
+        val extraClass = IntentCompat.getParcelableExtra(
+            intent,
+            BluetoothDevice.EXTRA_CLASS,
+            BluetoothClass::class.java,
+        )
+        val btClass = extraClass ?: readBluetoothClassSafely(btDevice)
+        val majorClass = btClass?.majorDeviceClass
+        val deviceClass = btClass?.deviceClass
+        val rssiRaw = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
+        val rssiDbm = if (rssiRaw == Short.MIN_VALUE) null else rssiRaw.toInt()
+
+        val isAudio = DeviceClassifier.isAudioDevice(
+            name = name,
+            majorClass = majorClass,
+            deviceClass = deviceClass,
+            serviceUuids = emptySet(),
+        )
+        if (scanAudioOnly && !isAudio) {
+            return
+        }
+
+        val classification = DeviceClassifier.classify(
+            name = name,
+            majorClass = majorClass,
+            deviceClass = deviceClass,
+            serviceUuids = emptySet(),
+        )
+        val mappedTransport = mapTransportType(readDeviceTypeSafely(btDevice))
+        val transportType = if (mappedTransport == BluetoothTransportType.UNKNOWN) {
+            BluetoothTransportType.CLASSIC
+        } else {
+            mappedTransport
+        }
+        val isBonded = readBondStateSafely(btDevice) == BluetoothDevice.BOND_BONDED
+
+        val discovered = DiscoveredBluetoothDevice(
+            id = deviceId,
+            name = name,
+            kind = classification.kind,
+            transportType = transportType,
+            isBonded = isBonded,
+            isConnected = false,
+            rssiDbm = rssiDbm,
+            serviceUuids = emptySet(),
+        )
+
+        _scannedDevices.update { current ->
+            val existing = current[deviceId]
+            val merged = if (existing == null) {
+                discovered
+            } else {
+                existing.copy(
+                    name = discovered.name ?: existing.name,
+                    kind = if (discovered.kind != DeviceKind.OTHER) discovered.kind else existing.kind,
+                    rssiDbm = discovered.rssiDbm ?: existing.rssiDbm,
+                    isBonded = existing.isBonded || discovered.isBonded,
+                )
+            }
+            current + (deviceId to merged)
         }
     }
 
@@ -1273,7 +1430,7 @@ class LiveBluetoothRepository(
                 compareByDescending<DiscoveredBluetoothDevice> { it.rssiDbm ?: Int.MIN_VALUE }
                     .thenBy { it.name?.lowercase(Locale.ROOT) ?: "\uffff" },
             )
-        return bondedById.values.toList() + unbonded
+        return unbonded + bondedById.values.toList()
     }
 
     private fun redactAndMergeLogs(

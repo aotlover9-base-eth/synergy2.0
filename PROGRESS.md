@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc4`):** **CI GREEN (`run 52580580004`, `131/131` tests, `0` failures, `0` skipped)** — `1.0.0-rc3` (`versionCode=4`) signed release APK installed and launched cold (`463 ms`) on `f86d51c1` (`24069PC21I`) with zero crashes; awaiting owner verification of theme switches, button interactions, animation smoothness, and §18.3 hardware checklist before `v1.0.0`.
+- **M4 — Extras, polish, and release (`m4-rc5`):** Fixed empty `CompanionDeviceManager` chooser (permissive Classic + BLE filters, stop active scan before launching CDM), added Classic Bluetooth Inquiry (`ACTION_FOUND`) alongside BLE scan, fixed `ScanViewModel.isScanning` tracking in Live Mode, and separated unbonded (`Pair`) vs already-paired (`Open`) sections on `ScanScreen`; building `m4-rc5` (`versionCode=5`) on GitHub Actions.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`

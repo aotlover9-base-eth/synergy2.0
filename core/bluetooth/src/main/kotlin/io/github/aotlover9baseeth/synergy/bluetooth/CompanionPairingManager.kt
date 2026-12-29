@@ -2,7 +2,6 @@ package io.github.aotlover9baseeth.synergy.bluetooth
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothDeviceFilter
@@ -15,7 +14,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
@@ -70,8 +68,11 @@ class CompanionPairingManager(
         ) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * Builds an [AssociationRequest] with optional [audioOnly] Classic/BLE filtering
-     * and optional [namePattern] filtering.
+     * Builds an [AssociationRequest] with optional [namePattern] filtering.
+     *
+     * Classic inquiry EIR packets and unbonded BLE advertisements on consumer audio headsets
+     * rarely include A2DP/HFP 128-bit service UUIDs before bonding, so permissive Classic + BLE
+     * device filters are used to ensure nearby devices reliably populate the system chooser.
      */
     fun buildAssociationRequest(
         namePattern: Pattern? = null,
@@ -81,34 +82,25 @@ class CompanionPairingManager(
         val builder = AssociationRequest.Builder()
             .setSingleDevice(singleDevice)
 
-        if (audioOnly) {
-            for (uuid in AUDIO_CLASSIC_FILTER_UUIDS) {
-                val filterBuilder = BluetoothDeviceFilter.Builder()
-                    .addServiceUuid(ParcelUuid.fromString(uuid), null)
-                if (namePattern != null) {
-                    filterBuilder.setNamePattern(namePattern)
-                }
-                builder.addDeviceFilter(filterBuilder.build())
+        // Include unfiltered Classic + BLE filters (optionally constrained by namePattern)
+        // because most consumer earbuds/speakers do not broadcast 128-bit A2DP/HFP UUIDs
+        // inside unbonded inquiry/advertising packets.
+        val classicFilter = BluetoothDeviceFilter.Builder().apply {
+            if (namePattern != null) {
+                setNamePattern(namePattern)
             }
+        }.build()
 
-            for (uuid in AUDIO_LE_FILTER_UUIDS) {
-                val scanFilter = ScanFilter.Builder()
-                    .setServiceUuid(ParcelUuid.fromString(uuid))
-                    .build()
-                val leFilterBuilder = BluetoothLeDeviceFilter.Builder()
-                    .setScanFilter(scanFilter)
-                if (namePattern != null) {
-                    leFilterBuilder.setNamePattern(namePattern)
-                }
-                builder.addDeviceFilter(leFilterBuilder.build())
-            }
+        val leFilterBuilder = BluetoothLeDeviceFilter.Builder()
+        if (namePattern != null) {
+            leFilterBuilder.setNamePattern(namePattern)
+        }
+        val leFilter = leFilterBuilder.build()
+
+        if (audioOnly && namePattern == null) {
+            builder.addDeviceFilter(classicFilter)
+            builder.addDeviceFilter(leFilter)
         } else {
-            val classicFilter = BluetoothDeviceFilter.Builder().apply {
-                if (namePattern != null) setNamePattern(namePattern)
-            }.build()
-            val leFilter = BluetoothLeDeviceFilter.Builder().apply {
-                if (namePattern != null) setNamePattern(namePattern)
-            }.build()
             builder.addDeviceFilter(classicFilter)
             builder.addDeviceFilter(leFilter)
         }
@@ -322,19 +314,6 @@ class CompanionPairingManager(
     }
 
     companion object {
-        private val AUDIO_CLASSIC_FILTER_UUIDS = listOf(
-            UuidDirectory.A2DP_SINK_UUID,
-            UuidDirectory.HFP_UUID,
-            UuidDirectory.HSP_UUID,
-            UuidDirectory.ASHA_UUID,
-        )
-
-        private val AUDIO_LE_FILTER_UUIDS = listOf(
-            UuidDirectory.LE_AUDIO_ASCS_UUID,
-            UuidDirectory.LE_AUDIO_TMAP_UUID,
-            UuidDirectory.ASHA_UUID,
-            UuidDirectory.XIAOMI_FD2D_UUID,
-            UuidDirectory.XIAOMI_MIWEAR_UUID,
-        )
+        // Reserved UUIDs used when callers want strict UUID identification in DeviceClassifier.
     }
 }

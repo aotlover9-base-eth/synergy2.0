@@ -487,6 +487,15 @@ fun SynergyNavHost(
                             }
                         },
                         onPairDevice = scanViewModel::pairWithCompanionDeviceManager,
+                        onOpenDevice = { targetId ->
+                            scanViewModel.stopScan()
+                            navController.navigate(SynergyRoutes.deviceDetail(targetId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onPairViaAndroidChooser = {
+                            scanViewModel.pairWithCompanionDeviceManager("")
+                        },
                         onConnectBurstFinished = {
                             val pairedId = uiState.connectBurstDevice?.id
                             scanViewModel.dismissConnectBurst()

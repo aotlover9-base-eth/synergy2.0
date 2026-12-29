@@ -207,6 +207,10 @@ class HybridDeviceRepository(
         (liveRepository as? LiveBluetoothRepository)?.isBluetoothEnabled
             ?: MutableStateFlow(true).asStateFlow()
 
+    val liveIsScanning: StateFlow<Boolean> =
+        (liveRepository as? LiveBluetoothRepository)?.isScanning
+            ?: MutableStateFlow(false).asStateFlow()
+
     fun setHomeScenario(scenario: DemoHomeScenario) {
         demoRepository.setHomeScenario(scenario)
     }

@@ -157,9 +157,9 @@ object DeviceClassifier {
 
     private val hearingAidNameRegex = Regex("""\b(bte|hearing\s*aid|phonak|oticon|resound|signia|starkey|widex)\b""")
     private val neckbandNameRegex = Regex("""\b(neckband|bullets|wi-[a-z0-9]+|level\s*u)\b""")
-    private val earbudsNameRegex = Regex("""(?:\b(?:buds\d*|airpods|tws|earbuds?|wf-[a-z0-9]+|enco|pods|linkbuds)\b|\bear\s*\(?[a0-9]+\b\)?)""")
-    private val headphonesNameRegex = Regex("""\b(headphones?|headset|wh-[a-z0-9]+|quietcomfort|qc\s*\d+|over-?ear|on-?ear|momentum|studio\s*\d+)\b""")
-    private val speakerNameRegex = Regex("""\b(speaker|soundlink|soundbar|jbl|flip\s*\d*|charge\s*\d*|boombox|megaboom|roam|move)\b""")
+    private val earbudsNameRegex = Regex("""(?:\b(?:buds\d*|airpods|airdopes|tws|earbuds?|freebuds|earfun|wf-[a-z0-9]+|enco|pods|linkbuds|tune\s*\d+)\b|\bear\s*\(?[a0-9]+\b\)?)""")
+    private val headphonesNameRegex = Regex("""\b(headphones?|headset|wh-[a-z0-9]+|quietcomfort|qc\s*\d+|over-?ear|on-?ear|momentum|studio\s*\d+|rockerz|nirvana)\b""")
+    private val speakerNameRegex = Regex("""\b(speaker|soundlink|soundbar|soundcore|jbl|flip\s*\d*|charge\s*\d*|boombox|megaboom|roam|move)\b""")
     private val carNameRegex = Regex("""\b(car|auto|handsfree|uconnect|sync\s*\d*|mazda|toyota|honda|ford|bmw|mercedes|audi|carplay)\b""")
     private val generalAudioNameRegex = Regex("""\b(audio|earphone|ear\s*stick)\b""")
 

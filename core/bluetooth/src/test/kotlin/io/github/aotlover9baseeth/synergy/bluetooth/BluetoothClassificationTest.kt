@@ -212,6 +212,10 @@ class BluetoothClassificationTest {
                 serviceUuids = setOf("184E"),
             ),
         )
+        assertTrue(DeviceClassifier.isAudioDevice(name = "Airdopes 91"))
+        assertEquals(DeviceKind.EARBUDS, DeviceClassifier.classify(name = "Airdopes 91").kind)
+        assertTrue(DeviceClassifier.isAudioDevice(name = "Galaxy Buds Core"))
+        assertEquals(DeviceKind.EARBUDS, DeviceClassifier.classify(name = "Galaxy Buds Core").kind)
         assertFalse(
             DeviceClassifier.isAudioDevice(
                 name = "Keychron K2",

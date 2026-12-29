@@ -1447,8 +1447,9 @@ class ScanViewModel private constructor(
         repo.discoveredDevices,
         internal,
         settingsState,
-    ) { discovered, state, appSettings ->
-        buildScanUiState(discovered, state, appSettings.demoModeEnabled)
+        repo.liveIsScanning,
+    ) { discovered, state, appSettings, liveScanning ->
+        buildScanUiState(discovered, state, appSettings.demoModeEnabled, liveScanning)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -1456,6 +1457,7 @@ class ScanViewModel private constructor(
             discovered = repo.discoveredDevices.value,
             state = internal.value,
             demoModeEnabled = isDemoMode,
+            liveIsScanning = repo.liveIsScanning.value,
         ),
     )
 
@@ -1485,16 +1487,11 @@ class ScanViewModel private constructor(
         } else {
             internal.update {
                 it.copy(
-                    isScanning = true,
                     errorMessage = null,
                 )
             }
             scanJob = viewModelScope.launch {
-                try {
-                    repo.startScan(audioOnly)
-                } finally {
-                    internal.update { it.copy(isScanning = false) }
-                }
+                repo.startScan(audioOnly)
             }
         }
     }
@@ -1699,6 +1696,7 @@ class ScanViewModel private constructor(
         discovered: List<DiscoveredBluetoothDevice>,
         state: ScanInternalState,
         demoModeEnabled: Boolean,
+        liveIsScanning: Boolean,
     ): ScanUiState {
         val visible = if (state.audioDevicesOnly) {
             discovered.filter(::isAudioDevice)
@@ -1715,7 +1713,7 @@ class ScanViewModel private constructor(
             visible.mapIndexed { index, device -> createRadarBlip(index, device) }
         }
         return ScanUiState(
-            isScanning = state.isScanning,
+            isScanning = if (demoModeEnabled) state.isScanning else liveIsScanning,
             audioDevicesOnly = state.audioDevicesOnly,
             allDiscovered = discovered,
             visibleDevices = visible,

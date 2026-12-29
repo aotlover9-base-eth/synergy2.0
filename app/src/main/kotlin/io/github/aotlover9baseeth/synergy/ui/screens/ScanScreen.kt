@@ -85,6 +85,8 @@ fun ScanScreen(
     onConnectBurstFinished: () -> Unit,
     onOpenSystemBluetoothSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDevice: (String) -> Unit = {},
+    onPairViaAndroidChooser: () -> Unit = { onPairDevice("") },
     onConsumeAssociationIntent: () -> Unit = {},
     onAssociationResult: (Boolean) -> Unit = {},
 ) {
@@ -203,16 +205,23 @@ fun ScanScreen(
                     )
                 }
 
+                val nearbyUnbonded = remember(uiState.visibleDevices) {
+                    uiState.visibleDevices.filterNot { it.isBonded }
+                }
+                val alreadyPaired = remember(uiState.visibleDevices) {
+                    uiState.visibleDevices.filter { it.isBonded }
+                }
+
                 item(key = "nearby_header") {
                     Text(
-                        text = "Nearby devices",
+                        text = "Available to pair",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = SynergyTheme.spacing.xs),
                     )
                 }
 
-                if (uiState.visibleDevices.isEmpty()) {
+                if (nearbyUnbonded.isEmpty()) {
                     item(key = "scan_empty") {
                         if (uiState.isScanning) {
                             Surface(
@@ -227,17 +236,17 @@ fun ScanScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     SynergyLoadingIndicator(
-                                        label = "Listening for nearby Bluetooth audio…",
+                                        label = "Listening for nearby pairing-mode audio…",
                                     )
                                 }
                             }
                         } else {
                             EmptyState(
-                                title = "No matching devices found",
+                                title = "No new pairing devices found",
                                 body = if (uiState.audioDevicesOnly) {
-                                    "Put your earbuds or speaker in pairing mode, or turn off \"Audio devices only\"."
+                                    "Put your earbuds or speaker in pairing mode and tap Scan, or turn off \"Audio devices only\"."
                                 } else {
-                                    "Put your device in pairing mode and tap Scan again."
+                                    "Put your device in pairing mode and tap Scan again, or launch Android's chooser below."
                                 },
                                 iconRes = SynergyIcons.Bluetooth,
                                 actionLabel = "Scan again",
@@ -247,20 +256,44 @@ fun ScanScreen(
                     }
                 } else {
                     items(
-                        items = uiState.visibleDevices,
-                        key = { it.id },
+                        items = nearbyUnbonded,
+                        key = { "nearby_${it.id}" },
                     ) { device ->
                         DiscoveredDeviceCard(
                             device = device,
                             isPairing = uiState.pairingDeviceId == device.id,
                             isAnyPairingInProgress = uiState.pairingDeviceId != null,
-                            onPair = { onPairDevice(device.id) },
+                            onAction = { onPairDevice(device.id) },
+                        )
+                    }
+                }
+
+                if (alreadyPaired.isNotEmpty()) {
+                    item(key = "paired_header") {
+                        Text(
+                            text = "Already paired on this phone",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = SynergyTheme.spacing.xs),
+                        )
+                    }
+
+                    items(
+                        items = alreadyPaired,
+                        key = { "paired_${it.id}" },
+                    ) { device ->
+                        DiscoveredDeviceCard(
+                            device = device,
+                            isPairing = uiState.pairingDeviceId == device.id,
+                            isAnyPairingInProgress = uiState.pairingDeviceId != null,
+                            onAction = { onOpenDevice(device.id) },
                         )
                     }
                 }
 
                 item(key = "system_bt_card") {
                     SystemBluetoothExplanationCard(
+                        onPairViaAndroidChooser = onPairViaAndroidChooser,
                         onOpenSystemBluetoothSettings = onOpenSystemBluetoothSettings,
                     )
                 }
@@ -424,7 +457,7 @@ private fun DiscoveredDeviceCard(
     device: DiscoveredBluetoothDevice,
     isPairing: Boolean,
     isAnyPairingInProgress: Boolean,
-    onPair: () -> Unit,
+    onAction: () -> Unit,
 ) {
     val subtitle = remember(device) {
         buildString {
@@ -489,20 +522,34 @@ private fun DiscoveredDeviceCard(
                 )
             }
 
-            Button(
-                onClick = onPair,
-                enabled = !isAnyPairingInProgress,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
-            ) {
-                Text(
-                    text = if (isPairing) "Pairing…" else "Pair",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            if (device.isBonded) {
+                FilledTonalButton(
+                    onClick = onAction,
+                    enabled = !isAnyPairingInProgress,
+                    shape = CircleShape,
+                    modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                ) {
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onAction,
+                    enabled = !isAnyPairingInProgress,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                ) {
+                    Text(
+                        text = if (isPairing) "Pairing…" else "Pair",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }
@@ -510,6 +557,7 @@ private fun DiscoveredDeviceCard(
 
 @Composable
 private fun SystemBluetoothExplanationCard(
+    onPairViaAndroidChooser: () -> Unit,
     onOpenSystemBluetoothSettings: () -> Unit,
 ) {
     Surface(
@@ -545,6 +593,18 @@ private fun SystemBluetoothExplanationCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            FilledTonalButton(
+                onClick = onPairViaAndroidChooser,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+            ) {
+                Text(
+                    text = "Launch Android companion chooser",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             OutlinedButton(
                 onClick = onOpenSystemBluetoothSettings,
                 shape = CircleShape,
