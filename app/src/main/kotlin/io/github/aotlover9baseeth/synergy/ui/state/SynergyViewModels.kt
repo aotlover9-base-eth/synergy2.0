@@ -320,7 +320,7 @@ class DeviceDetailViewModel(
             return
         }
         if (device.wearDetected == true) {
-            localFlags.update { it.copy(showFindDeviceSafetyConfirmation = true) }
+            localFlags.update { it.copy(showFindSafetyConfirmation = true) }
         } else {
             startFindDeviceRing()
         }

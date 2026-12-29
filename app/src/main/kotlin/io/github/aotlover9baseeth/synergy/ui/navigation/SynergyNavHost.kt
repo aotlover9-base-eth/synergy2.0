@@ -225,7 +225,9 @@ fun SynergyNavHost(
                                 launchSingleTop = true
                             }
                         },
-                        onRenameAlias = detailViewModel::renameLocalAlias,
+                        onRenameAlias = { alias ->
+                            detailViewModel.renameLocalAlias(alias.orEmpty())
+                        },
                         onOverrideKind = { kind -> detailViewModel.setKindOverride(kind) },
                         onToggleInfoExpanded = {},
                         onToggleMoreDetails = detailViewModel::toggleMoreDetails,

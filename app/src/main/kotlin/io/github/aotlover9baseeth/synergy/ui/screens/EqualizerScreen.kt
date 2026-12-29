@@ -264,11 +264,12 @@ fun EqualizerScreen(
                 },
             )
 
+            val viewSwitchSpec = SynergyMotion.effectsFast<Float>()
             AnimatedContent(
                 targetState = isSliderView,
                 transitionSpec = {
-                    fadeIn(animationSpec = SynergyMotion.effectsFast()) togetherWith
-                        fadeOut(animationSpec = SynergyMotion.effectsFast())
+                    fadeIn(animationSpec = viewSwitchSpec) togetherWith
+                        fadeOut(animationSpec = viewSwitchSpec)
                 },
                 label = "eqViewMode",
             ) { showSliders ->
