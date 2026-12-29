@@ -1,0 +1,37 @@
+Synergy — Universal Bluetooth Audio Device Manager for Android
+Copyright (C) 2026 Synergy Contributors
+
+Synergy is licensed under the GNU Affero General Public License v3.0 or later
+(AGPL-3.0-or-later). See `LICENSE` for full license text.
+
+Synergy is unofficial and is not affiliated with, endorsed by, or supported by
+Samsung, Xiaomi, Redmi, Nothing, CMF, OnePlus, realme, Oppo, or Google.
+
+================================================================================
+THIRD-PARTY ATTRIBUTION & DERIVATIVE NOTICES
+================================================================================
+
+1. GalaxyBudsClient (GPL-3.0)
+   - Author / Maintainer: Tim Schneeberger (timschneeb) and contributors
+   - Repository: https://github.com/timschneeb/GalaxyBudsClient
+   - Reference commit: b5906c4 (2026-12-24)
+   - Ported protocol logic: CRC16-CCITT table, SPP frame codec/streaming decoder,
+     and Galaxy Buds2 message encoders/decoders in `:core:protocol` (`galaxy/`).
+
+2. Gadgetbridge (AGPL-3.0-or-later)
+   - Authors: Freeyourgadget / Gadgetbridge contributors
+   - Repository: https://codeberg.org/Freeyourgadget/Gadgetbridge
+   - Reference protocol basis: Xiaomi / Redmi Buds RFCOMM framing, SAFER+
+     challenge-response authentication, TLV parsers, and custom 10-band EQ.
+
+3. redmi-buds-bar (AGPL-3.0)
+   - Authors: ChristianVeneko, Xefise, and contributors
+   - Repository: https://github.com/Xefise/redmi-buds-bar
+   - Reference commit: 85d5211 (2026-10-05)
+   - Ported protocol logic: Redmi Buds frame codec, SAFER+ authentication,
+     command builder, equalizer curve codec, TLV parsers, and captured frame
+     test vectors in `:core:protocol` (`redmi/`).
+
+4. Variable Fonts (SIL Open Font License 1.1)
+   - Plus Jakarta Sans, DM Sans, Red Hat Mono
+   - License text: `app/src/main/assets/OFL-fonts.txt`
