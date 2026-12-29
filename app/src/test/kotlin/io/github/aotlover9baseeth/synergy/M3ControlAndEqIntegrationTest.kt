@@ -33,7 +33,6 @@ import io.github.aotlover9baseeth.synergy.protocol.SupportStatus
 import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxyBuds2Codec
 import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxySppFrame
 import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxySppMsgType
-import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiAuth
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessage
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessageType
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiOpcode
@@ -51,34 +50,45 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class M3ControlAndEqIntegrationTest {
 
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
     @Test
     fun phoneEqEngine_receivesBandPreampBypassBassBoostVirtualizerAndSessionZeroFromViewModel() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            Dispatchers.setMain(dispatcher)
-            val repoScope = CoroutineScope(SupervisorJob() + dispatcher)
+        runTest(testDispatcher) {
+            val repoScope = CoroutineScope(SupervisorJob() + testDispatcher)
+            val createdAdapters = linkedMapOf<Int, RecordingAudioEffectAdapter>()
+            val factory = AudioEffectAdapterFactory { sessionId ->
+                val adapter = RecordingAudioEffectAdapter(sessionId)
+                createdAdapters[sessionId] = adapter
+                Result.success(adapter)
+            }
+            val engine = PhoneEqEngine(context = null, adapterFactory = factory).apply { start() }
             try {
-                val createdAdapters = linkedMapOf<Int, RecordingAudioEffectAdapter>()
-                val factory = AudioEffectAdapterFactory { sessionId ->
-                    val adapter = RecordingAudioEffectAdapter(sessionId)
-                    createdAdapters[sessionId] = adapter
-                    Result.success(adapter)
-                }
-                val engine = PhoneEqEngine(context = null, adapterFactory = factory).apply { start() }
                 engine.onAudioSessionOpened(42, "com.example.music")
 
                 val settingsStore = AppSettingsStore(AppSettingsState(demoModeEnabled = false))
@@ -130,18 +140,15 @@ class M3ControlAndEqIntegrationTest {
                 )
 
                 vm.setAllowSessionZeroFallback(false)
-                engine.close()
             } finally {
+                engine.close()
                 repoScope.cancel()
-                Dispatchers.resetMain()
             }
         }
 
     @Test
-    fun equalizerViewModel_liveMode_dispatchesDeviceEqToHybridAndLiveRepo() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val repoScope = CoroutineScope(SupervisorJob() + dispatcher)
+    fun equalizerViewModel_liveMode_dispatchesDeviceEqToHybridAndLiveRepo() = runTest(testDispatcher) {
+        val repoScope = CoroutineScope(SupervisorJob() + testDispatcher)
         try {
             val settingsStore = AppSettingsStore(AppSettingsState(demoModeEnabled = false))
             val liveRepo = RecordingLiveDeviceRepository()
@@ -173,15 +180,12 @@ class M3ControlAndEqIntegrationTest {
             assertTrue(lastCustom.enabled)
         } finally {
             repoScope.cancel()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun deviceDetailViewModel_liveMode_dispatchesStopFindWearingDetectionAndRetryConnect() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val repoScope = CoroutineScope(SupervisorJob() + dispatcher)
+    fun deviceDetailViewModel_liveMode_dispatchesStopFindWearingDetectionAndRetryConnect() = runTest(testDispatcher) {
+        val repoScope = CoroutineScope(SupervisorJob() + testDispatcher)
         try {
             val settingsStore = AppSettingsStore(AppSettingsState(demoModeEnabled = false))
             val liveRepo = RecordingLiveDeviceRepository()
@@ -211,12 +215,11 @@ class M3ControlAndEqIntegrationTest {
             assertEquals(1, liveRepo.connectCallCount)
         } finally {
             repoScope.cancel()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun endToEnd_galaxyAndRedmiDriverSessions_produceRedactedHexDiagnosticLogs() = runTest {
+    fun endToEnd_galaxyAndRedmiDriverSessions_produceRedactedHexDiagnosticLogs() = runTest(testDispatcher) {
         val logs = mutableListOf<DiagnosticLogEntry>()
         val sink = ProtocolLogSink { level, tag, message, deviceId ->
             logs.add(
@@ -234,7 +237,7 @@ class M3ControlAndEqIntegrationTest {
         val galaxyTransport = ScriptedStreamTransport(UuidDirectory.SAMSUNG_GALAXY_BUDS2_SPP_UUID)
         val galaxyDriver = GalaxyBuds2Driver(
             logSink = sink,
-            dispatcher = UnconfinedTestDispatcherIfAvailable(testScheduler),
+            dispatcher = testDispatcher,
         )
         val galaxyFacts = DeviceFacts(
             id = "buds2-test",
@@ -281,7 +284,7 @@ class M3ControlAndEqIntegrationTest {
         val zeroChallenge = ByteArray(16) { 0 }
         val redmiDriver = RedmiBuds6Driver(
             logSink = sink,
-            dispatcher = StandardTestDispatcher(testScheduler),
+            dispatcher = testDispatcher,
             randomChallenge = { zeroChallenge },
         )
         val redmiSession = redmiDriver.open(
@@ -325,9 +328,6 @@ class M3ControlAndEqIntegrationTest {
         assertTrue(logs.any { it.tag == "RedmiBuds6" && it.message.contains("FE DC BA") })
         assertFalse(logs.any { MacRedactor.redactLogs(it.message) != it.message })
     }
-
-    private fun UnconfinedTestDispatcherIfAvailable(scheduler: TestCoroutineScheduler) =
-        StandardTestDispatcher(scheduler)
 
     private class RecordingAudioEffectAdapter(
         override val audioSessionId: Int,
