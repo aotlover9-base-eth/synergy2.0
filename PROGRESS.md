@@ -1,22 +1,18 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M2 — Real Bluetooth and generic support:** **CI GREEN (`m2-rc3`)**, release APK installed on `f86d51c1`; transitioning immediately into **M3 — Vendor control and Equalizer**.
+- **M3 — Vendor control and Equalizer:** Completed Step 1 (RFCOMM transport, command queue, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, `PhoneEqEngine`, and unit tests); proceeding to Step 2 (`:app` live session, Device/Phone EQ, and Diagnostics wiring).
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
 - [x] **Design Checkpoint:** `docs/DESIGN.md` approved
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
-- [x] Added `androidx.datastore:datastore-preferences:1.3.0`, Bluetooth/Companion manifest permissions (`neverForLocation`, no `INTERNET`, no location), and `SynergyCompanionService`
-- [x] Implemented `:core:protocol` Galaxy Buds2 (`GalaxyBudsClient` `b5906c4`) & Redmi Buds 6 (`redmi-buds-bar` `85d5211`) codecs, SAFER+ auth, TLV/SPP parsers, `NOTICE`, `docs/PROTOCOLS.md`, vector tests, and 10,000-iteration fuzz tests
-- [x] Implemented `:core:bluetooth` `AndroidBluetoothInventory`, `DeviceClassifier`, `UuidDirectory`, `MacRedactor`, `GenericDriver`, `CompanionPairingManager`, `SynergyCompanionService`, and tests
-- [x] Implemented `:app` `SynergyPreferencesStore`, `LiveBluetoothRepository`, `HybridDeviceRepository`, runtime permission / `ACTION_REQUEST_ENABLE` / `CompanionDeviceManager` launchers, and tests
+- [x] **M3 Step 1 (`:core:bluetooth` & `:core:audio`):** Added `RfcommTransport`, `SerializedCommandQueue`, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, `PhoneEqEngine`, `EqTestAudioPlayer`, and full unit test suites
 
 ## Next
 - [ ] Owner hardware check of `m2-rc3` on `f86d51c1` (Buds2, Redmi Buds 6, speaker visible accurately)
-- [ ] **M3 Step 1 (`:core:bluetooth` & `:core:audio`):** RFCOMM transport, command queue, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, Android Phone EQ engine (`DynamicsProcessing` + `Equalizer` fallback + audio session receiver)
-- [ ] **M3 Step 2 (`:app`):** Wire vendor sessions, Device EQ & Phone EQ engines, companion-app conflict guidance, and redacted hex protocol frame Diagnostics logs
+- [ ] **M3 Step 2 (`:app`):** Wire vendor sessions into `LiveBluetoothRepository`, Device EQ & Phone EQ engines into `EqualizerViewModel`/`EqualizerScreen`, `MODIFY_AUDIO_SETTINGS` permission, companion-app conflict guidance, and redacted hex frame diagnostics -> tag `m3-rc1`
 
 ## Open Problems & Risks
 - Local `gradle` is not installed; CI runs on `ubuntu-latest` with Gradle `9.9.4`.

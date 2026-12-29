@@ -449,6 +449,13 @@ class DemoDeviceRepository(
     override suspend fun sendCommand(deviceId: String, command: DeviceCommand): CommandResult =
         when (command) {
             is DeviceCommand.SetNoiseMode -> setNoiseMode(deviceId, command.mode)
+            is DeviceCommand.SetAncStrength -> setAncStrength(deviceId, command.level)
+            is DeviceCommand.SetTransparencyStrength -> setTransparencyStrength(deviceId, command.level)
+            is DeviceCommand.SetAmbientVolume -> setAmbientVolume(deviceId, command.level)
+            is DeviceCommand.SetTouchLock -> setTouchLock(deviceId, command.locked)
+            is DeviceCommand.SetFindDevice -> if (command.active) triggerFindDevice(deviceId) else CommandResult.Success
+            is DeviceCommand.SetWearingDetection -> CommandResult.Unsupported("Wearing detection toggle is fixed in demo mode")
+            is DeviceCommand.SetDeviceEq -> setDeviceEq(deviceId, command.presetId, command.gainsDb, command.enabled)
         }
 
     override fun clearDiagnosticLogs() {

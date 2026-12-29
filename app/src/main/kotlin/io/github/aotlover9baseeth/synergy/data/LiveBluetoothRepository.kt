@@ -309,6 +309,13 @@ class LiveBluetoothRepository(
     override suspend fun sendCommand(deviceId: String, command: DeviceCommand): CommandResult =
         when (command) {
             is DeviceCommand.SetNoiseMode -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetAncStrength -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetTransparencyStrength -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetAmbientVolume -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetTouchLock -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetFindDevice -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetWearingDetection -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            is DeviceCommand.SetDeviceEq -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
         }
 
     override fun clearDiagnosticLogs() {
