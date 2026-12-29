@@ -5,7 +5,7 @@ Read `PROGRESS.md`, `AGENTS.md`, and the project prompt before making changes.
 ## Project Identity
 - App: **Synergy** — universal Bluetooth audio device manager for Android
 - Stack: Kotlin 2.5.0, Jetpack Compose (BOM 2026.12.00), Material 3 Expressive (`1.5.0`), AGP `9.5.3` (built-in Kotlin), Gradle `9.9.4`
-- SDK: `minSdk = 31` (Android 12+), `compileSdk = 37`, `targetSdk = 37`
+- SDK: `minSdk = 31` (Android 12+), `compileSdk = 37.1`, `targetSdk = 37`
 - Application ID: `io.github.aotlover9baseeth.synergy`
 - License: `AGPL-3.0-or-later` (no `INTERNET` permission, no location permission, no ads/analytics)
 

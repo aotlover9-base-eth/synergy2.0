@@ -4,7 +4,11 @@ plugins {
 
 android {
     namespace = "io.github.aotlover9baseeth.synergy.audio"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 31
