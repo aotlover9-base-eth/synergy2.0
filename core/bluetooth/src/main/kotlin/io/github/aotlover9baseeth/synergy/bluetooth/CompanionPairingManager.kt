@@ -1,6 +1,7 @@
 package io.github.aotlover9baseeth.synergy.bluetooth
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
@@ -213,8 +214,8 @@ class CompanionPairingManager(
      * Starts observing companion device presence for the associated MAC [address].
      * Returns `true` if observation was registered successfully.
      */
+    @SuppressLint("MissingPermission")
     fun startObservingPresence(address: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         if (!hasObservePresencePermission()) return false
         val manager = companionDeviceManager ?: return false
 
@@ -242,8 +243,8 @@ class CompanionPairingManager(
      * Stops observing companion device presence for the associated MAC [address].
      * Returns `true` if observation was stopped successfully.
      */
+    @SuppressLint("MissingPermission")
     fun stopObservingPresence(address: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         if (!hasObservePresencePermission()) return false
         val manager = companionDeviceManager ?: return false
 

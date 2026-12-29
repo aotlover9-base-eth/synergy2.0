@@ -224,6 +224,7 @@ enum class RedmiFindTarget(val rawValue: Byte) {
 /**
  * Ten-band custom equalizer curve (`62` to `16000` Hz, `-6` to `+6` dB).
  */
+@ConsistentCopyVisibility
 data class RedmiEqualizerCurve private constructor(
     /** Per-band gain values in dB, clamped to [GAIN_RANGE] and ordered by [BAND_FREQUENCIES]. */
     val gains: List<Int>,

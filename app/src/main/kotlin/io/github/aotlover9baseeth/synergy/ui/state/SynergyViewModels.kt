@@ -1481,11 +1481,6 @@ class ScanViewModel private constructor(
     }
 
     override fun onCleared() {
-        ownedScope?.cancel()
-        super.onCleared()
-    }
-
-    override fun onCleared() {
         scanJob?.cancel()
         if (!isDemoMode) {
             repo.stopScan()

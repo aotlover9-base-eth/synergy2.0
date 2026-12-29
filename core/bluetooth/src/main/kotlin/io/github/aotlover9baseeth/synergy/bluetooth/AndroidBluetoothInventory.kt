@@ -435,7 +435,11 @@ class AndroidBluetoothInventory(
 
     private fun unregisterBluetoothReceiver() {
         if (!receiverRegistered.compareAndSet(true, false)) return
-        runCatching { appContext.unregisterReceiver(bluetoothReceiver) }
+        try {
+            appContext.unregisterReceiver(bluetoothReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver already unregistered.
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -468,12 +472,20 @@ class AndroidBluetoothInventory(
         )
         for ((profile, proxy) in proxies) {
             if (proxy != null) {
-                runCatching { adapter.closeProfileProxy(profile, proxy) }
+                try {
+                    adapter.closeProfileProxy(profile, proxy)
+                } catch (_: Throwable) {
+                    // Ignore profile proxy close failures during shutdown.
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             leAudioProxy?.let { proxy ->
-                runCatching { adapter.closeProfileProxy(BluetoothProfile.LE_AUDIO, proxy) }
+                try {
+                    adapter.closeProfileProxy(BluetoothProfile.LE_AUDIO, proxy)
+                } catch (_: Throwable) {
+                    // Ignore LE Audio proxy close failures during shutdown.
+                }
             }
         }
         a2dpProxy = null
@@ -602,7 +614,9 @@ class AndroidBluetoothInventory(
     private fun isDeviceConnectedSafely(device: BluetoothDevice): Boolean {
         if (!hasConnectPermission()) return false
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
+            ) {
                 device.isConnected(BluetoothDevice.TRANSPORT_BREDR) ||
                     device.isConnected(BluetoothDevice.TRANSPORT_LE)
             } else {
@@ -824,8 +838,16 @@ class AndroidBluetoothInventory(
     private fun closeGattSafely(gatt: BluetoothGatt?) {
         if (gatt == null) return
         if (hasConnectPermission()) {
-            runCatching { gatt.disconnect() }
-            runCatching { gatt.close() }
+            try {
+                gatt.disconnect()
+            } catch (_: Throwable) {
+                // Ignore GATT disconnect errors during cleanup.
+            }
+            try {
+                gatt.close()
+            } catch (_: Throwable) {
+                // Ignore GATT close errors during cleanup.
+            }
         }
     }
 

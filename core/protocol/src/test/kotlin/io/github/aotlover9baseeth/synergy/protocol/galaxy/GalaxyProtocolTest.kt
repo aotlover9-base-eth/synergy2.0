@@ -207,10 +207,11 @@ class GalaxyProtocolTest {
         val badEom = GalaxyBuds2Codec.setEqualizerPreset(1).also {
             it[it.size - 1] = 0xAA.toByte()
         }
-        // 3) False SOM whose declared size wraps around an inner valid frame!
+        // 3) False SOM whose declared size straddles into an inner valid frame (10 bytes expected;
+        // fails EOM/CRC so the decoder drops only byte 0 and recovers the inner valid frame).
         val falseSomWithEmbeddedValid = byteArrayOf(
             GalaxySppFrame.SOM,
-            0x20,
+            0x06,
             0x00,
             0x11,
             0x22,

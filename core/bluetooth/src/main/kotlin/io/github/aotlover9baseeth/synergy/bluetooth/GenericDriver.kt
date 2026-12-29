@@ -59,7 +59,11 @@ class GenericDeviceSession(
         )
 
     override fun close() {
-        runCatching { transport.close() }
+        try {
+            transport.close()
+        } catch (_: Exception) {
+            // Ignore close errors on teardown.
+        }
         _state.value = _state.value.copy(isConnected = false)
     }
 }

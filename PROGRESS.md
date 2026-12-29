@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M2 — Real Bluetooth and generic support:** Discovery, profiles, classification, `CompanionDeviceManager` pairing, DataStore persistence, and `:core:protocol` codecs + fuzz tests complete; triggering `m2-rc1` CI gate.
+- **M2 — Real Bluetooth and generic support:** Fixed all `m2-rc1` CI failures (duplicate `onCleared`, `:core:bluetooth` lint API/permission guards, `GalaxyProtocolTest` false-SOM fixture length) and queued `m2-rc2`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -11,10 +11,11 @@
 - [x] Implemented `:core:protocol` Galaxy Buds2 (`GalaxyBudsClient` `b5906c4`) & Redmi Buds 6 (`redmi-buds-bar` `85d5211`) codecs, SAFER+ auth, TLV/SPP parsers, `NOTICE`, `docs/PROTOCOLS.md`, vector tests, and 10,000-iteration fuzz tests
 - [x] Implemented `:core:bluetooth` `AndroidBluetoothInventory`, `DeviceClassifier`, `UuidDirectory`, `MacRedactor`, `GenericDriver`, `CompanionPairingManager`, `SynergyCompanionService`, and tests
 - [x] Implemented `:app` `SynergyPreferencesStore`, `LiveBluetoothRepository`, `HybridDeviceRepository`, runtime permission / `ACTION_REQUEST_ENABLE` / `CompanionDeviceManager` launchers, and tests
+- [x] Resolved all `m2-rc1` (`52560192892`) compile/test/lint failures for `m2-rc2`
 
 ## Next
-- [ ] Verify `m2-rc1` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
-- [ ] Install `m2-rc1` release APK on `f86d51c1` and verify all owner devices appear accurately
+- [ ] Verify `m2-rc2` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m2-rc2` release APK on `f86d51c1` and verify all owner devices appear accurately
 - [ ] **M3:** RFCOMM transport, command queue, Galaxy Buds2 & Redmi Buds 6 drivers, real noise control & device/phone Equalizer
 
 ## Open Problems & Risks
