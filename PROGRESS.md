@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M3 — Vendor control and Equalizer:** Fixed the single `EqEngineTarget` import in `M3ControlAndEqIntegrationTest.kt` from `m3-rc2` (`52569126860`, where `lintDebug` and `assembleRelease` already passed); triggering `m3-rc3`.
+- **M3 — Vendor control and Equalizer:** Fixed `RedmiMessage(...).encode()` call in `M3ControlAndEqIntegrationTest.kt` from `m3-rc3` (`52570070076`); triggering `m3-rc4`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -13,8 +13,8 @@
 - [x] Fixed `m3-rc1` compile errors (`LiveBluetoothRepository.lastError` smart-cast, `SynergyViewModels` `asStateFlow` import)
 
 ## Next
-- [ ] Verify `m3-rc3` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
-- [ ] Install `m3-rc3` release APK on `f86d51c1` and run owner M3 hardware verification (Buds2, Redmi Buds 6, Bluetooth speaker)
+- [ ] Verify `m3-rc4` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m3-rc4` release APK on `f86d51c1` and run owner M3 hardware verification (Buds2, Redmi Buds 6, Bluetooth speaker)
 - [ ] **M4 — Extras, polish, release:** Foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect pop-up, auto-EQ on connect, baseline profile, R8 rules, `README.md`, `CHANGELOG.md` -> `v1.0.0`
 
 ## Open Problems & Risks

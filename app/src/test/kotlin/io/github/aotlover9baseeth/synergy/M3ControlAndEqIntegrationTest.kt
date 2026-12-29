@@ -34,7 +34,6 @@ import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxyBuds2Codec
 import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxySppFrame
 import io.github.aotlover9baseeth.synergy.protocol.galaxy.GalaxySppMsgType
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiAuth
-import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiFrame
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessage
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiMessageType
 import io.github.aotlover9baseeth.synergy.protocol.redmi.RedmiOpcode
@@ -295,13 +294,12 @@ class M3ControlAndEqIntegrationTest {
             redmiTransport,
         )
         redmiTransport.pushIncoming(
-            RedmiFrame.encode(
+            RedmiMessage(
                 type = RedmiMessageType.Response,
                 opcode = RedmiOpcode.AuthChallenge,
                 sequence = 0,
                 payload = byteArrayOf(0x01, 0x02),
-                status = 0x00,
-            ),
+            ).encode(),
         )
         redmiTransport.pushIncoming(
             RedmiMessage(
