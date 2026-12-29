@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc2`):** Fix negative-corner-radius crash on theme/noise-mode/strength/EQ-target switches + optimize motion transitions, draw-phase Canvas reads, and `SharedTransitionLayout` performance; building `m4-rc2` on GitHub Actions.
+- **M4 — Extras, polish, and release (`m4-rc3`):** **CI GREEN (`run 52578834075`, `131/131` tests, `0` failures, `0` skipped)** — `1.0.0-rc2` signed release APK installed on `f86d51c1` (`24069PC21I`); awaiting owner verification of theme switch, button stability, motion smoothness, and §18.3 hardware checklist before `v1.0.0`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -9,10 +9,10 @@
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Gate (`m3-rc5`)** CI green (`run 52573515338`) — GitHub pre-release APK published
-- [x] **M4 Gate (`m4-rc1`)** CI green (`run 52575701237`) — owner testing found button/theme-switch crash + sluggish transitions -> fixed for `m4-rc2`
+- [x] **M4 Gate (`m4-rc1` -> `m4-rc3`):** Verified negative-corner-radius crash root cause in logcat (`Corner size in Px can't be negative`), fixed all animated pill switches/chips, optimized navigation/shared-element/draw-phase animations, CI green (`52578834075`), installed `1.0.0-rc2` (`versionCode=3`) on `f86d51c1`
 
 ## Next
-- [ ] Watch `m4-rc2` CI green, install signed release APK, and verify theme switch, all buttons, and 120Hz animations on hardware
+- [ ] Verify theme switches, noise-mode/strength/EQ switches, and animation smoothness on `f86d51c1` (`1.0.0-rc2`)
 - [ ] Run full §18.3 hardware verification checklist (Galaxy Buds2, Redmi Buds 6, Bluetooth speaker, tile, widget, ongoing notification, pop-up, 10-minute screen-off check), then tag `v1.0.0`
 
 ## Open Problems & Risks
