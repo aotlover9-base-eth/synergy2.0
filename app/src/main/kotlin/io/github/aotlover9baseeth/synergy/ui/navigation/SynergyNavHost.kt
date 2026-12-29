@@ -302,9 +302,7 @@ fun SynergyNavHost(
                             }
                         },
                         onToggleTouchLock = detailViewModel::setTouchLock,
-                        onToggleWearDetection = {
-                            // Wear detection is read-only sensor telemetry when not driver-writable.
-                        },
+                        onToggleWearDetection = detailViewModel::setWearingDetection,
                         onRequestFindDevice = detailViewModel::requestFindDevice,
                         onConfirmFindDevice = detailViewModel::confirmFindDevice,
                         onStopFindDevice = detailViewModel::stopFindDevice,
@@ -339,6 +337,7 @@ fun SynergyNavHost(
                             }
                         },
                         onDismissError = detailViewModel::dismissError,
+                        onRetryControlConnection = detailViewModel::retryVendorSession,
                     )
                 }
 
@@ -374,9 +373,9 @@ fun SynergyNavHost(
                         onDeletePreset = { presetId -> equalizerViewModel.deleteCustomPreset(presetId) },
                         onExportJson = equalizerViewModel::exportCustomPresetsJson,
                         onImportJson = { rawJson -> equalizerViewModel.importPresetsJson(rawJson) },
-                        onPreampChange = {},
-                        onBassBoostChange = {},
-                        onVirtualizerChange = {},
+                        onPreampChange = equalizerViewModel::setManualPreampDb,
+                        onBassBoostChange = equalizerViewModel::setBassBoostPercent,
+                        onVirtualizerChange = equalizerViewModel::setVirtualizerPercent,
                         onToggleTestPlayback = equalizerViewModel::toggleTestAudio,
                         onToggleMicVisualizer = {
                             container.preferencesStore.setMicVisualizerOptIn(
@@ -385,6 +384,11 @@ fun SynergyNavHost(
                         },
                         onClearDeviceEqForStacking = { equalizerViewModel.setDeviceEqActive(false) },
                         onDismissMessage = equalizerViewModel::dismissError,
+                        onToggleSessionZeroFallback = {
+                            equalizerViewModel.setAllowSessionZeroFallback(
+                                !uiState.allowSessionZeroFallback,
+                            )
+                        },
                     )
                 }
 

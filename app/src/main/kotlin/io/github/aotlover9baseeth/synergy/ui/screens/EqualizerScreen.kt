@@ -59,6 +59,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -151,6 +152,7 @@ fun EqualizerScreen(
     onClearDeviceEqForStacking: () -> Unit,
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleSessionZeroFallback: () -> Unit = {},
 ) {
     var isSliderView by rememberSaveable { mutableStateOf(false) }
     var micVisualizerEnabled by rememberSaveable { mutableStateOf(false) }
@@ -161,8 +163,6 @@ fun EqualizerScreen(
     var exportedJsonText by rememberSaveable { mutableStateOf("") }
 
     var preampSliderDb by remember(uiState.preampDb) { mutableFloatStateOf(uiState.preampDb) }
-    var bassBoostPercent by rememberSaveable(uiState.deviceId) { mutableFloatStateOf(0f) }
-    var virtualizerPercent by rememberSaveable(uiState.deviceId) { mutableFloatStateOf(0f) }
 
     val hasDeviceEq = uiState.supportsDeviceEqPresets || uiState.supportsDeviceEqCustom
     val canEditBands = uiState.selectedTarget == EqEngineTarget.PHONE || uiState.supportsDeviceEqCustom
@@ -179,7 +179,15 @@ fun EqualizerScreen(
         }
     }
 
-    val fxSupport = rememberPhoneAudioFxSupport()
+    val fallbackFxSupport = rememberPhoneAudioFxSupport()
+    val fxSupport = if (uiState.phoneBackendStatus.isNotEmpty()) {
+        PhoneAudioFxSupport(
+            bassBoostSupported = uiState.bassBoostSupported,
+            virtualizerSupported = uiState.virtualizerSupported,
+        )
+    } else {
+        fallbackFxSupport
+    }
     val scrollState = rememberScrollState()
 
     Scaffold(
@@ -312,9 +320,11 @@ fun EqualizerScreen(
                 PhoneEqExtrasSection(
                     preampDb = preampSliderDb,
                     autoHeadroomEnabled = uiState.autoHeadroomEnabled,
-                    bassBoostPercent = bassBoostPercent,
-                    virtualizerPercent = virtualizerPercent,
+                    bassBoostPercent = uiState.bassBoostPercent,
+                    virtualizerPercent = uiState.virtualizerPercent,
                     fxSupport = fxSupport,
+                    phoneBackendStatus = uiState.phoneBackendStatus,
+                    allowSessionZeroFallback = uiState.allowSessionZeroFallback,
                     isTestAudioPlaying = uiState.isTestAudioPlaying,
                     onPreampChange = { value ->
                         val snapped = snapToStep(value, SLIDER_STEP_DB)
@@ -323,14 +333,13 @@ fun EqualizerScreen(
                     },
                     onBassBoostChange = { value ->
                         val snapped = value.roundToInt().toFloat().coerceIn(0f, EFFECT_PERCENT_MAX)
-                        bassBoostPercent = snapped
                         onBassBoostChange(snapped)
                     },
                     onVirtualizerChange = { value ->
                         val snapped = value.roundToInt().toFloat().coerceIn(0f, EFFECT_PERCENT_MAX)
-                        virtualizerPercent = snapped
                         onVirtualizerChange(snapped)
                     },
+                    onToggleSessionZeroFallback = onToggleSessionZeroFallback,
                     onToggleTestPlayback = onToggleTestPlayback,
                 )
             }
@@ -1078,10 +1087,13 @@ private fun PhoneEqExtrasSection(
     bassBoostPercent: Float,
     virtualizerPercent: Float,
     fxSupport: PhoneAudioFxSupport,
+    phoneBackendStatus: String,
+    allowSessionZeroFallback: Boolean,
     isTestAudioPlaying: Boolean,
     onPreampChange: (Float) -> Unit,
     onBassBoostChange: (Float) -> Unit,
     onVirtualizerChange: (Float) -> Unit,
+    onToggleSessionZeroFallback: () -> Unit,
     onToggleTestPlayback: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.sm)) {
@@ -1230,11 +1242,63 @@ private fun PhoneEqExtrasSection(
                         )
                     }
                 }
+                if (phoneBackendStatus.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(SynergyTheme.radii.pill),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = phoneBackendStatus,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(
+                                horizontal = SynergyTheme.spacing.sm,
+                                vertical = SynergyTheme.spacing.xxs,
+                            ),
+                        )
+                    }
+                }
                 Text(
                     text = "Phone EQ attaches to Android audio sessions announced by music and media apps. Some third-party players using direct or offload audio paths do not broadcast a session ID and may ignore phone-side EQ.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget)
+                        .clip(RoundedCornerShape(SynergyTheme.radii.sm))
+                        .clickable { onToggleSessionZeroFallback() }
+                        .padding(vertical = SynergyTheme.spacing.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.md),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xxs),
+                    ) {
+                        Text(
+                            text = "Global output mix fallback (session 0)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Optional fallback when a player hides its audio session; OEM behavior varies.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = allowSessionZeroFallback,
+                        onCheckedChange = { onToggleSessionZeroFallback() },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Global output mix fallback (session 0)"
+                        },
+                    )
+                }
             }
         }
     }

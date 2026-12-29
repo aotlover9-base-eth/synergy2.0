@@ -71,7 +71,9 @@ class HybridDeviceRepository(
 
     private val inMemoryLiveAliases = MutableStateFlow<Map<String, String>>(emptyMap())
     private val inMemoryLiveKindOverrides = MutableStateFlow<Map<String, DeviceKind>>(emptyMap())
-    private val liveDeviceEqState = MutableStateFlow<Map<String, DeviceEqState>>(emptyMap())
+    private val liveDeviceEqState: StateFlow<Map<String, DeviceEqState>> =
+        (liveRepository as? LiveBluetoothRepository)?.deviceEqState
+            ?: MutableStateFlow<Map<String, DeviceEqState>>(emptyMap()).asStateFlow()
 
     private val liveAliasesSource: StateFlow<Map<String, String>> =
         preferencesStore?.localAliases ?: inMemoryLiveAliases
@@ -194,7 +196,7 @@ class HybridDeviceRepository(
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
-            initialValue = if (isDemoMode) demoRepository.deviceEqState.value else emptyMap(),
+            initialValue = if (isDemoMode) demoRepository.deviceEqState.value else liveDeviceEqState.value,
         )
 
     val liveHasConnectPermission: StateFlow<Boolean> =
@@ -266,8 +268,23 @@ class HybridDeviceRepository(
     ): CommandResult = if (isDemoMode) {
         demoRepository.setDeviceEq(deviceId, presetId, gainsDb, enabled)
     } else {
-        CommandResult.Unsupported("Device-resident equalizer is not supported for this device.")
+        liveRepository.sendCommand(
+            deviceId,
+            DeviceCommand.SetDeviceEq(
+                presetId = presetId,
+                gainsDb = gainsDb,
+                enabled = enabled,
+            ),
+        )
     }
+
+    suspend fun setWearingDetection(
+        deviceId: String,
+        enabled: Boolean,
+    ): CommandResult = activeRepository.sendCommand(
+        deviceId,
+        DeviceCommand.SetWearingDetection(enabled),
+    )
 
     suspend fun pairDiscoveredDevice(deviceId: String): Result<ManagedDevice> = if (isDemoMode) {
         demoRepository.pairDiscoveredDevice(deviceId)

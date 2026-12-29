@@ -3,6 +3,8 @@ package io.github.aotlover9baseeth.synergy.di
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import io.github.aotlover9baseeth.synergy.audio.EqTestAudioPlayer
+import io.github.aotlover9baseeth.synergy.audio.PhoneEqEngine
 import io.github.aotlover9baseeth.synergy.bluetooth.AndroidBluetoothInventory
 import io.github.aotlover9baseeth.synergy.bluetooth.CompanionPairingManager
 import io.github.aotlover9baseeth.synergy.data.DemoDeviceRepository
@@ -33,6 +35,8 @@ class SynergyContainer(
         inventory = bluetoothInventory,
         pairingManager = companionPairingManager,
     )
+    val phoneEqEngine: PhoneEqEngine = PhoneEqEngine(appContext).apply { start() }
+    val eqTestAudioPlayer: EqTestAudioPlayer = EqTestAudioPlayer()
     val repository: HybridDeviceRepository = HybridDeviceRepository(
         demoRepository = demoRepository,
         liveRepository = liveRepository,
@@ -62,6 +66,8 @@ class SynergyContainer(
             deviceId = deviceId,
             repo = repository,
             preferencesStore = preferencesStore,
+            phoneEqEngine = phoneEqEngine,
+            testAudioPlayer = eqTestAudioPlayer,
         )
     }
 

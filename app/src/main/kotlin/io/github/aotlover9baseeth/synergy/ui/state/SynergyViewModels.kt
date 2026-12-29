@@ -5,8 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.audio.EqPreset
+import io.github.aotlover9baseeth.synergy.audio.EqTestAudioPlayer
+import io.github.aotlover9baseeth.synergy.audio.PhoneAudioFxCapabilities
+import io.github.aotlover9baseeth.synergy.audio.PhoneEqEngine
+import io.github.aotlover9baseeth.synergy.audio.PhoneEqParameters
 import io.github.aotlover9baseeth.synergy.bluetooth.BluetoothTransportType
 import io.github.aotlover9baseeth.synergy.bluetooth.ConnectionProfile
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceCommand
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceKind
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceRepository
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLevel
@@ -439,6 +444,15 @@ class DeviceDetailViewModel private constructor(
         dispatchControl("update touch lock") { repo.setTouchLock(deviceId, locked) }
     }
 
+    fun setWearingDetection(enabled: Boolean) {
+        dispatchControl("update wear detection") { repo.setWearingDetection(deviceId, enabled) }
+    }
+
+    fun retryVendorSession() {
+        localFlags.update { it.copy(errorMessage = null) }
+        dispatchControl("reconnect device control channel") { repo.connect(deviceId) }
+    }
+
     fun requestFindDevice() {
         val device = uiState.value.device ?: return
         if (Capability.FIND_DEVICE !in device.capabilities) {
@@ -462,7 +476,15 @@ class DeviceDetailViewModel private constructor(
     }
 
     fun stopFindDevice() {
-        localFlags.update { it.copy(isFindingDevice = false) }
+        localFlags.update { it.copy(isFindingDevice = false, errorMessage = null) }
+        viewModelScope.launch {
+            val result = repo.sendCommand(deviceId, DeviceCommand.SetFindDevice(active = false))
+            if (result != CommandResult.Success && result !is CommandResult.Unsupported) {
+                localFlags.update {
+                    it.copy(errorMessage = formatCommandFailure(uiState.value.device?.name, "stop ringing", result))
+                }
+            }
+        }
     }
 
     fun renameLocalAlias(alias: String) {
@@ -587,6 +609,12 @@ data class EqualizerUiState(
     val autoApplyEq: Boolean = false,
     val lastExportedJson: String? = null,
     val errorMessage: String? = null,
+    val phoneBackendStatus: String = "",
+    val bassBoostPercent: Float = 0f,
+    val virtualizerPercent: Float = 0f,
+    val bassBoostSupported: Boolean = false,
+    val virtualizerSupported: Boolean = false,
+    val allowSessionZeroFallback: Boolean = false,
 )
 
 /**
@@ -597,6 +625,8 @@ class EqualizerViewModel private constructor(
     private val repo: HybridDeviceRepository,
     private val settingsState: StateFlow<AppSettingsState>,
     private val preferencesStore: SynergyPreferencesStore?,
+    private val phoneEqEngine: PhoneEqEngine? = null,
+    private val testAudioPlayer: EqTestAudioPlayer? = null,
     private val ownedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -604,12 +634,16 @@ class EqualizerViewModel private constructor(
         deviceId: String,
         repo: HybridDeviceRepository,
         preferencesStore: SynergyPreferencesStore? = null,
+        phoneEqEngine: PhoneEqEngine? = null,
+        testAudioPlayer: EqTestAudioPlayer? = null,
     ) : this(
         deviceId = deviceId,
         repo = repo,
         settingsState = preferencesStore?.state
             ?: MutableStateFlow(AppSettingsState(demoModeEnabled = false)),
         preferencesStore = preferencesStore,
+        phoneEqEngine = phoneEqEngine,
+        testAudioPlayer = testAudioPlayer,
     )
 
     constructor(
@@ -638,6 +672,8 @@ class EqualizerViewModel private constructor(
         ),
         settingsState = settings.state,
         preferencesStore = null,
+        phoneEqEngine = null,
+        testAudioPlayer = null,
         ownedScope = ownedScope,
     )
 
@@ -650,7 +686,11 @@ class EqualizerViewModel private constructor(
         val devicePresetId: String? = BUILTIN_FLAT_ID,
         val deviceEqActive: Boolean = false,
         val autoHeadroomEnabled: Boolean = true,
+        val manualPreampDb: Float = 0f,
         val isBypassed: Boolean = false,
+        val bassBoostPercent: Float = 0f,
+        val virtualizerPercent: Float = 0f,
+        val allowSessionZeroFallback: Boolean = false,
         val customPresets: List<EqPreset> = emptyList(),
         val isTestAudioPlaying: Boolean = false,
         val lastExportedJson: String? = null,
@@ -659,6 +699,7 @@ class EqualizerViewModel private constructor(
     )
 
     private var hasUserModifiedPhonePreset = false
+    private var hasUserModifiedDeviceEq = false
 
     private val internal = MutableStateFlow(createInitialEqState())
 
@@ -681,6 +722,7 @@ class EqualizerViewModel private constructor(
                             updated
                         }
                     }
+                    syncPhoneEqEngine()
                 }
             }
 
@@ -694,18 +736,41 @@ class EqualizerViewModel private constructor(
                                 persistedPresetId = persistedId,
                             )
                         }
+                        syncPhoneEqEngine()
                     }
                 }
             }
         }
+
+        viewModelScope.launch {
+            repo.deviceEqState.collect { deviceEqMap ->
+                val reported = deviceEqMap[deviceId] ?: return@collect
+                if (!hasUserModifiedDeviceEq) {
+                    internal.update { state ->
+                        state.copy(
+                            deviceGainsDb = normalizeBandList(reported.gainsDb),
+                            devicePresetId = reported.selectedPresetId ?: state.devicePresetId,
+                            deviceEqActive = reported.isEnabled,
+                        )
+                    }
+                }
+            }
+        }
+
+        syncPhoneEqEngine()
     }
+
+    private val phoneCapsFlow: StateFlow<PhoneAudioFxCapabilities> =
+        phoneEqEngine?.capabilities
+            ?: MutableStateFlow(PhoneAudioFxCapabilities()).asStateFlow()
 
     val uiState: StateFlow<EqualizerUiState> = combine(
         repo.managedDevices,
         settingsState,
         internal,
-    ) { devices, appSettings, state ->
-        buildEqUiState(devices, appSettings, state)
+        phoneCapsFlow,
+    ) { devices, appSettings, state, phoneCaps ->
+        buildEqUiState(devices, appSettings, state, phoneCaps)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -713,6 +778,7 @@ class EqualizerViewModel private constructor(
             devices = repo.managedDevices.value,
             appSettings = settingsState.value,
             state = internal.value,
+            phoneCaps = phoneCapsFlow.value,
         ),
     )
 
@@ -733,9 +799,11 @@ class EqualizerViewModel private constructor(
     fun setPhoneEqActive(active: Boolean) {
         hasUserModifiedPhonePreset = true
         internal.update { it.copy(phoneEqActive = active, errorMessage = null) }
+        syncPhoneEqEngine()
     }
 
     fun setDeviceEqActive(active: Boolean) {
+        hasUserModifiedDeviceEq = true
         val current = uiState.value
         if (active && !current.supportsDeviceEqPresets && !current.supportsDeviceEqCustom) {
             internal.update {
@@ -768,6 +836,8 @@ class EqualizerViewModel private constructor(
 
         if (current.selectedTarget == EqEngineTarget.PHONE) {
             hasUserModifiedPhonePreset = true
+        } else {
+            hasUserModifiedDeviceEq = true
         }
 
         internal.update { state ->
@@ -796,6 +866,7 @@ class EqualizerViewModel private constructor(
 
         if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
             preferencesStore?.setDevicePresetId(deviceId, null)
+            syncPhoneEqEngine()
         } else {
             val state = internal.value
             pushDeviceEqToRepo(
@@ -817,6 +888,8 @@ class EqualizerViewModel private constructor(
         val isNonFlat = preset.id != BUILTIN_FLAT_ID
         if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
             hasUserModifiedPhonePreset = true
+        } else {
+            hasUserModifiedDeviceEq = true
         }
 
         internal.update { state ->
@@ -839,6 +912,7 @@ class EqualizerViewModel private constructor(
 
         if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
             preferencesStore?.setDevicePresetId(deviceId, preset.id)
+            syncPhoneEqEngine()
         } else {
             val targetPresetId = if (preset.isBuiltIn || uiState.value.supportsDeviceEqCustom) {
                 preset.id
@@ -855,18 +929,70 @@ class EqualizerViewModel private constructor(
 
     fun setAutoHeadroomEnabled(enabled: Boolean) {
         internal.update { it.copy(autoHeadroomEnabled = enabled) }
+        syncPhoneEqEngine()
+    }
+
+    fun setManualPreampDb(preampDb: Float) {
+        val clamped = preampDb.coerceIn(EqBuiltInPresets.MIN_GAIN_DB, EqBuiltInPresets.MAX_GAIN_DB)
+        internal.update {
+            it.copy(
+                autoHeadroomEnabled = false,
+                manualPreampDb = clamped,
+            )
+        }
+        syncPhoneEqEngine()
+    }
+
+    fun setBassBoostPercent(percent: Float) {
+        val clamped = percent.coerceIn(0f, 100f)
+        internal.update { it.copy(bassBoostPercent = clamped) }
+        syncPhoneEqEngine()
+    }
+
+    fun setVirtualizerPercent(percent: Float) {
+        val clamped = percent.coerceIn(0f, 100f)
+        internal.update { it.copy(virtualizerPercent = clamped) }
+        syncPhoneEqEngine()
+    }
+
+    fun setAllowSessionZeroFallback(enabled: Boolean) {
+        internal.update { it.copy(allowSessionZeroFallback = enabled) }
+        phoneEqEngine?.setAllowSessionZeroFallback(enabled)
     }
 
     fun toggleBypass() {
         internal.update { it.copy(isBypassed = !it.isBypassed) }
+        syncPhoneEqEngine()
     }
 
     fun setBypassed(bypassed: Boolean) {
         internal.update { it.copy(isBypassed = bypassed) }
+        syncPhoneEqEngine()
     }
 
     fun toggleTestAudio() {
-        internal.update { it.copy(isTestAudioPlaying = !it.isTestAudioPlaying) }
+        val turningOn = !internal.value.isTestAudioPlaying
+        val player = testAudioPlayer
+        if (player != null) {
+            if (turningOn) {
+                player.start()
+                val sessionId = player.audioSessionId
+                if (player.isPlaying && sessionId > 0) {
+                    phoneEqEngine?.attachTestSession(sessionId)
+                    syncPhoneEqEngine()
+                }
+                internal.update { it.copy(isTestAudioPlaying = player.isPlaying) }
+            } else {
+                val sessionId = player.audioSessionId
+                if (sessionId > 0) {
+                    phoneEqEngine?.detachTestSession(sessionId)
+                }
+                player.stop()
+                internal.update { it.copy(isTestAudioPlaying = false) }
+            }
+        } else {
+            internal.update { it.copy(isTestAudioPlaying = turningOn) }
+        }
     }
 
     fun createCustomPreset(
@@ -1054,8 +1180,34 @@ class EqualizerViewModel private constructor(
     }
 
     override fun onCleared() {
+        testAudioPlayer?.let { player ->
+            val sessionId = player.audioSessionId
+            if (sessionId > 0) {
+                phoneEqEngine?.detachTestSession(sessionId)
+            }
+            player.stop()
+        }
         ownedScope?.cancel()
         super.onCleared()
+    }
+
+    private fun syncPhoneEqEngine() {
+        val engine = phoneEqEngine ?: return
+        val state = internal.value
+        val preampDb = if (state.autoHeadroomEnabled) {
+            EqBuiltInPresets.computeAutoHeadroomDb(state.phoneGainsDb)
+        } else {
+            state.manualPreampDb
+        }
+        engine.updateParameters(
+            PhoneEqParameters(
+                gainsDb = state.phoneGainsDb,
+                preampDb = preampDb,
+                bypassed = state.isBypassed,
+                bassBoostPercent = state.bassBoostPercent,
+                virtualizerPercent = state.virtualizerPercent,
+            ),
+        )
     }
 
     private fun createInitialEqState(): EqInternalState {
@@ -1112,6 +1264,7 @@ class EqualizerViewModel private constructor(
         devices: List<ManagedDevice>,
         appSettings: AppSettingsState,
         state: EqInternalState,
+        phoneCaps: PhoneAudioFxCapabilities,
     ): EqualizerUiState {
         val device = devices.firstOrNull { it.id == deviceId }
         val supportsPresets = device?.let { Capability.DEVICE_EQ_PRESETS in it.capabilities } ?: false
@@ -1125,10 +1278,18 @@ class EqualizerViewModel private constructor(
             EqEngineTarget.PHONE -> state.phonePresetId
             EqEngineTarget.DEVICE -> state.devicePresetId
         }
-        val preamp = if (state.autoHeadroomEnabled) {
-            EqBuiltInPresets.computeAutoHeadroomDb(activeGains)
+        val preamp = if (state.selectedTarget == EqEngineTarget.PHONE) {
+            if (state.autoHeadroomEnabled) {
+                EqBuiltInPresets.computeAutoHeadroomDb(activeGains)
+            } else {
+                state.manualPreampDb
+            }
         } else {
-            0f
+            if (state.autoHeadroomEnabled) {
+                EqBuiltInPresets.computeAutoHeadroomDb(activeGains)
+            } else {
+                0f
+            }
         }
 
         return EqualizerUiState(
@@ -1151,7 +1312,13 @@ class EqualizerViewModel private constructor(
             isTestAudioPlaying = state.isTestAudioPlaying,
             autoApplyEq = appSettings.autoApplyEq,
             lastExportedJson = state.lastExportedJson,
-            errorMessage = state.errorMessage,
+            errorMessage = state.errorMessage ?: phoneCaps.lastError,
+            phoneBackendStatus = phoneCaps.statusDetail,
+            bassBoostPercent = state.bassBoostPercent,
+            virtualizerPercent = state.virtualizerPercent,
+            bassBoostSupported = phoneCaps.bassBoostSupported,
+            virtualizerSupported = phoneCaps.virtualizerSupported,
+            allowSessionZeroFallback = state.allowSessionZeroFallback,
         )
     }
 

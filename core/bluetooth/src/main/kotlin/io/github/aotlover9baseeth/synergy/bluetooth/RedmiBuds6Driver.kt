@@ -66,6 +66,7 @@ import kotlin.math.roundToInt
  */
 class RedmiBuds6Driver(
     private val logSink: ProtocolLogSink = ProtocolLogSink { _, _, _, _ -> },
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val randomChallenge: () -> ByteArray = {
         ByteArray(RedmiAuth.BLOCK_SIZE).also { SecureRandom().nextBytes(it) }
     },
@@ -103,6 +104,7 @@ class RedmiBuds6Driver(
             deviceFacts = device,
             transport = transport,
             logSink = logSink,
+            dispatcher = dispatcher,
             randomChallenge = randomChallenge,
         )
     }

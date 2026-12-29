@@ -116,6 +116,7 @@ fun DeviceDetailScreen(
     onCopyRedactedReport: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryControlConnection: () -> Unit = {},
 ) {
     val device = uiState.device
     if (device == null) {
@@ -169,10 +170,12 @@ fun DeviceDetailScreen(
             verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.md),
         ) {
             if (!supportsNoiseControl) {
+                val showRetry = shouldShowRetryConnection(device, uiState.errorMessage)
                 AnimatedVisibility(visible = uiState.errorMessage != null) {
                     ErrorBanner(
                         message = uiState.errorMessage.orEmpty(),
                         onDismiss = onDismissError,
+                        onRetryConnection = if (showRetry) onRetryControlConnection else null,
                     )
                 }
             }
@@ -193,6 +196,7 @@ fun DeviceDetailScreen(
                 onSelectNoiseMode = onSelectNoiseMode,
                 onSelectStrength = onSelectStrength,
                 onDismissError = onDismissError,
+                onRetryControlConnection = onRetryControlConnection,
                 onOpenWhySheet = { showWhySheet = true },
             )
 
@@ -205,6 +209,7 @@ fun DeviceDetailScreen(
                 device = device,
                 isFindingDevice = uiState.isFindingDevice,
                 onRequestFindDevice = onRequestFindDevice,
+                onStopFindDevice = onStopFindDevice,
                 onToggleTouchLock = onToggleTouchLock,
                 onToggleWearDetection = onToggleWearDetection,
             )
@@ -681,6 +686,7 @@ private fun NoiseControlSection(
     onSelectNoiseMode: (NoiseMode) -> Unit,
     onSelectStrength: (Int) -> Unit,
     onDismissError: () -> Unit,
+    onRetryControlConnection: () -> Unit,
     onOpenWhySheet: () -> Unit,
 ) {
     val supportsNoiseControl = Capability.NOISE_CONTROL in device.capabilities
@@ -729,21 +735,42 @@ private fun NoiseControlSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                OutlinedButton(
-                    onClick = onOpenWhySheet,
-                    shape = CircleShape,
-                    modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = painterResource(SynergyIcons.Info),
-                        contentDescription = null,
-                        modifier = Modifier.size(SynergyTheme.spacing.md),
-                    )
-                    Spacer(modifier = Modifier.size(SynergyTheme.spacing.xs))
-                    Text(
-                        text = "Why?",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    if (device.isConnected && device.supportStatus != SupportStatus.PLANNED) {
+                        FilledTonalButton(
+                            onClick = onRetryControlConnection,
+                            shape = CircleShape,
+                            modifier = Modifier.defaultMinSize(
+                                minHeight = SynergyTheme.spacing.minTouchTarget,
+                            ),
+                        ) {
+                            Text(
+                                text = "Retry connection",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenWhySheet,
+                        shape = CircleShape,
+                        modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                    ) {
+                        Icon(
+                            painter = painterResource(SynergyIcons.Info),
+                            contentDescription = null,
+                            modifier = Modifier.size(SynergyTheme.spacing.md),
+                        )
+                        Spacer(modifier = Modifier.size(SynergyTheme.spacing.xs))
+                        Text(
+                            text = "Why?",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }
@@ -827,27 +854,45 @@ private fun NoiseControlSection(
                 }
             }
 
+            val showRetry = shouldShowRetryConnection(device, errorMessage)
             AnimatedVisibility(visible = errorMessage != null) {
                 ErrorBanner(
                     message = errorMessage.orEmpty(),
                     onDismiss = onDismissError,
+                    onRetryConnection = if (showRetry) onRetryControlConnection else null,
                 )
             }
         }
     }
 }
 
+private fun shouldShowRetryConnection(
+    device: ManagedDevice,
+    errorMessage: String?,
+): Boolean {
+    val supportsNoiseControl = Capability.NOISE_CONTROL in device.capabilities
+    if (device.isConnected && !supportsNoiseControl && device.supportStatus != SupportStatus.PLANNED) {
+        return true
+    }
+    if (errorMessage.isNullOrBlank()) return false
+    return errorMessage.contains("control channel", ignoreCase = true) ||
+        errorMessage.contains("Wearable", ignoreCase = true) ||
+        errorMessage.contains("Xiaomi", ignoreCase = true) ||
+        errorMessage.contains("Not connected", ignoreCase = true)
+}
+
 @Composable
 private fun ErrorBanner(
     message: String,
     onDismiss: () -> Unit,
+    onRetryConnection: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(SynergyTheme.radii.sm),
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -856,28 +901,76 @@ private fun ErrorBanner(
                     end = SynergyTheme.spacing.xs,
                     bottom = SynergyTheme.spacing.xs,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
         ) {
-            Icon(
-                painter = painterResource(SynergyIcons.Warning),
-                contentDescription = null,
-                modifier = Modifier.size(SynergyTheme.spacing.screenMargin),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
             ) {
-                Text(
-                    text = "Dismiss",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                Icon(
+                    painter = painterResource(SynergyIcons.Warning),
+                    contentDescription = null,
+                    modifier = Modifier.size(SynergyTheme.spacing.screenMargin),
                 )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onRetryConnection == null) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                    ) {
+                        Text(
+                            text = "Dismiss",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+
+            if (onRetryConnection != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        SynergyTheme.spacing.xs,
+                        Alignment.End,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(SynergyTheme.spacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(
+                        onClick = onRetryConnection,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.defaultMinSize(
+                            minHeight = SynergyTheme.spacing.minTouchTarget,
+                        ),
+                    ) {
+                        Text(
+                            text = "Retry connection",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(
+                            minHeight = SynergyTheme.spacing.minTouchTarget,
+                        ),
+                    ) {
+                        Text(
+                            text = "Dismiss",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
             }
         }
     }
@@ -970,6 +1063,7 @@ private fun ExtrasSection(
     device: ManagedDevice,
     isFindingDevice: Boolean,
     onRequestFindDevice: () -> Unit,
+    onStopFindDevice: () -> Unit,
     onToggleTouchLock: (Boolean) -> Unit,
     onToggleWearDetection: (Boolean) -> Unit,
 ) {
@@ -1020,9 +1114,42 @@ private fun ExtrasSection(
                         if (hapticsEnabled) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        onRequestFindDevice()
+                        if (isFindingDevice) {
+                            onStopFindDevice()
+                        } else {
+                            onRequestFindDevice()
+                        }
                     },
                 )
+                AnimatedVisibility(visible = device.isConnected && isFindingDevice) {
+                    Button(
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onStopFindDevice()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget),
+                    ) {
+                        Icon(
+                            painter = painterResource(SynergyIcons.Close),
+                            contentDescription = null,
+                            modifier = Modifier.size(SynergyTheme.spacing.md),
+                        )
+                        Spacer(modifier = Modifier.size(SynergyTheme.spacing.xs))
+                        Text(
+                            text = "Stop ringing",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
 
             if (supportsTouchLock) {

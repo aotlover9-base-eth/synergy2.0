@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M3 — Vendor control and Equalizer:** Completed Step 1 (RFCOMM transport, command queue, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, `PhoneEqEngine`, and unit tests); proceeding to Step 2 (`:app` live session, Device/Phone EQ, and Diagnostics wiring).
+- **M3 — Vendor control and Equalizer:** Completed Step 2 (`:app` live vendor sessions, `PhoneEqEngine` & Device EQ wiring, companion-app conflict retry UI, redacted hex diagnostics, and `M3ControlAndEqIntegrationTest`); triggering `m3-rc1` CI gate.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -9,10 +9,12 @@
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Step 1 (`:core:bluetooth` & `:core:audio`):** Added `RfcommTransport`, `SerializedCommandQueue`, `GalaxyBuds2Driver`, `RedmiBuds6Driver`, `PhoneEqEngine`, `EqTestAudioPlayer`, and full unit test suites
+- [x] **M3 Step 2 (`:app`):** Wired live vendor sessions, `PhoneEqEngine`, `EqTestAudioPlayer`, `MODIFY_AUDIO_SETTINGS`, companion-app conflict retry controls, redacted hex frame diagnostics, and `M3ControlAndEqIntegrationTest`
 
 ## Next
-- [ ] Owner hardware check of `m2-rc3` on `f86d51c1` (Buds2, Redmi Buds 6, speaker visible accurately)
-- [ ] **M3 Step 2 (`:app`):** Wire vendor sessions into `LiveBluetoothRepository`, Device EQ & Phone EQ engines into `EqualizerViewModel`/`EqualizerScreen`, `MODIFY_AUDIO_SETTINGS` permission, companion-app conflict guidance, and redacted hex frame diagnostics -> tag `m3-rc1`
+- [ ] Verify `m3-rc1` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m3-rc1` release APK on `f86d51c1` and run owner M3 hardware verification (Buds2, Redmi Buds 6, Bluetooth speaker)
+- [ ] **M4 — Extras, polish, release:** Foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect pop-up, auto-EQ on connect, baseline profile, R8 rules, `README.md`, `CHANGELOG.md` -> `v1.0.0`
 
 ## Open Problems & Risks
 - Local `gradle` is not installed; CI runs on `ubuntu-latest` with Gradle `9.9.4`.

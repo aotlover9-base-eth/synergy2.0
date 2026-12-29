@@ -13,30 +13,48 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.bluetooth.AndroidBluetoothInventory
+import io.github.aotlover9baseeth.synergy.bluetooth.AndroidRfcommConnector
+import io.github.aotlover9baseeth.synergy.bluetooth.BatteryStatus
 import io.github.aotlover9baseeth.synergy.bluetooth.BluetoothDeviceSnapshot
 import io.github.aotlover9baseeth.synergy.bluetooth.BluetoothTransportType
 import io.github.aotlover9baseeth.synergy.bluetooth.CompanionPairingManager
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceClassifier
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceCommand
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceFacts
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceRepository
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceSession
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceState
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLevel
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLogEntry
 import io.github.aotlover9baseeth.synergy.bluetooth.DiscoveredBluetoothDevice
+import io.github.aotlover9baseeth.synergy.bluetooth.GalaxyBuds2Driver
 import io.github.aotlover9baseeth.synergy.bluetooth.GenericDriver
 import io.github.aotlover9baseeth.synergy.bluetooth.MacRedactor
 import io.github.aotlover9baseeth.synergy.bluetooth.ManagedDevice
+import io.github.aotlover9baseeth.synergy.bluetooth.MatchScore
 import io.github.aotlover9baseeth.synergy.bluetooth.PairingLaunchResult
+import io.github.aotlover9baseeth.synergy.bluetooth.ProtocolLogSink
+import io.github.aotlover9baseeth.synergy.bluetooth.ReconnectBackoff
+import io.github.aotlover9baseeth.synergy.bluetooth.RedmiBuds6Driver
+import io.github.aotlover9baseeth.synergy.bluetooth.RfcommConnector
+import io.github.aotlover9baseeth.synergy.bluetooth.TransportConnectException
 import io.github.aotlover9baseeth.synergy.bluetooth.UuidDirectory
+import io.github.aotlover9baseeth.synergy.bluetooth.VendorDriver
 import io.github.aotlover9baseeth.synergy.protocol.Capability
 import io.github.aotlover9baseeth.synergy.protocol.CommandResult
 import io.github.aotlover9baseeth.synergy.protocol.NoiseMode
+import io.github.aotlover9baseeth.synergy.protocol.SupportStatus
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,28 +65,36 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Real Android Bluetooth [DeviceRepository] implementation for M2.
+ * Real Android Bluetooth [DeviceRepository] implementation with live vendor RFCOMM sessions.
  *
- * Projects bonded/connected [AndroidBluetoothInventory] snapshots into read-only
- * [ManagedDevice] entries (battery + connection profile only, no vendor noise control or EQ
- * capabilities yet), performs permission-checked BLE scanning with auto-stop, and coordinates
- * [CompanionPairingManager] association requests with strict MAC redaction.
+ * Projects bonded/connected [AndroidBluetoothInventory] snapshots into [ManagedDevice] entries,
+ * automatically attaches matching [VendorDriver] sessions over [RfcommConnector] (with
+ * exponential-backoff reconnect and companion-app conflict detection), performs permission-checked
+ * BLE scanning with auto-stop, and coordinates [CompanionPairingManager] association requests
+ * with strict MAC redaction.
  */
 class LiveBluetoothRepository(
     context: Context,
     private val inventory: AndroidBluetoothInventory,
     private val pairingManager: CompanionPairingManager,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val rfcommConnector: RfcommConnector = AndroidRfcommConnector(ioDispatcher),
 ) : DeviceRepository {
 
     private val appContext: Context = context.applicationContext ?: context
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     private val bluetoothManager: BluetoothManager? by lazy {
-        runCatching { appContext.getSystemService(BluetoothManager::class.java) }.getOrNull()
+        try {
+            appContext.getSystemService(BluetoothManager::class.java)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private val scanLock = Any()
@@ -83,28 +109,70 @@ class LiveBluetoothRepository(
     private val _scannedDevices = MutableStateFlow<Map<String, DiscoveredBluetoothDevice>>(emptyMap())
     private val _repositoryLogs = MutableStateFlow<List<DiagnosticLogEntry>>(emptyList())
     private val _isScanning = MutableStateFlow(false)
+    private val _sessionStates = MutableStateFlow<Map<String, SessionOverlay>>(emptyMap())
+
+    private val protocolLogSink = ProtocolLogSink { level, tag, message, deviceId ->
+        appendLog(level = level, tag = tag, message = message, deviceId = deviceId)
+    }
+
+    private val drivers: List<VendorDriver> = listOf(
+        GalaxyBuds2Driver(logSink = protocolLogSink),
+        RedmiBuds6Driver(logSink = protocolLogSink),
+        GenericDriver(),
+    )
+
+    private val sessionLock = Any()
+    private val sessions = HashMap<String, ActiveSessionHolder>()
+    private val connectMutexByDevice = ConcurrentHashMap<String, Mutex>()
+    private val uuidRefreshAttemptedDeviceIds = ConcurrentHashMap.newKeySet<String>()
 
     val hasConnectPermission: StateFlow<Boolean> = inventory.hasConnectPermission
     val isBluetoothEnabled: StateFlow<Boolean> = inventory.isBluetoothEnabled
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    override val managedDevices: StateFlow<List<ManagedDevice>> = inventory.devices
-        .map { snapshots -> snapshots.map(::toManagedDevice) }
+    val deviceEqState: StateFlow<Map<String, DeviceEqState>> = _sessionStates
+        .map { overlays ->
+            overlays.mapNotNull { (deviceId, overlay) ->
+                if (!overlay.deviceState.isConnected) {
+                    null
+                } else {
+                    deviceId to overlay.deviceState.toDeviceEqState()
+                }
+            }.toMap()
+        }
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
-            initialValue = inventory.devices.value.map(::toManagedDevice),
+            initialValue = emptyMap(),
         )
 
-    override val activeDevice: StateFlow<ManagedDevice?> = combine(
+    override val managedDevices: StateFlow<List<ManagedDevice>> = combine(
         inventory.devices,
-        selectedActiveDeviceId,
-    ) { snapshots, selectedId ->
-        resolveActiveDevice(snapshots, selectedId)
+        _sessionStates,
+    ) { snapshots, overlays ->
+        snapshots.map { snapshot -> toManagedDevice(snapshot, overlays[snapshot.device.id]) }
     }.stateIn(
         scope = scope,
         started = SharingStarted.Eagerly,
-        initialValue = resolveActiveDevice(inventory.devices.value, selectedActiveDeviceId.value),
+        initialValue = inventory.devices.value.map { snapshot ->
+            toManagedDevice(snapshot, _sessionStates.value[snapshot.device.id])
+        },
+    )
+
+    override val activeDevice: StateFlow<ManagedDevice?> = combine(
+        inventory.devices,
+        _sessionStates,
+        selectedActiveDeviceId,
+    ) { snapshots, overlays, selectedId ->
+        resolveActiveDevice(snapshots, overlays, selectedId)
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = resolveActiveDevice(
+            inventory.devices.value,
+            _sessionStates.value,
+            selectedActiveDeviceId.value,
+        ),
     )
 
     override val discoveredDevices: StateFlow<List<DiscoveredBluetoothDevice>> = combine(
@@ -128,6 +196,14 @@ class LiveBluetoothRepository(
         started = SharingStarted.Eagerly,
         initialValue = redactAndMergeLogs(inventory.logs.value, _repositoryLogs.value),
     )
+
+    init {
+        scope.launch {
+            inventory.devices.collect { snapshots ->
+                reconcileVendorSessions(snapshots)
+            }
+        }
+    }
 
     /**
      * Starts a BLE scan on [ioDispatcher] after checking [Manifest.permission.BLUETOOTH_SCAN]
@@ -282,46 +358,636 @@ class LiveBluetoothRepository(
         return CommandResult.Success
     }
 
-    override suspend fun connect(deviceId: String): CommandResult =
-        CommandResult.Unsupported(SYSTEM_MANAGED_CONNECTION_REASON)
+    override suspend fun connect(deviceId: String): CommandResult {
+        val snapshot = inventory.devices.value.firstOrNull { it.device.id == deviceId }
+            ?: return CommandResult.Unsupported("Unknown device.")
+        val driver = matchVendorDriver(snapshot.toDeviceFacts())
+            ?: return CommandResult.Unsupported(SYSTEM_MANAGED_CONNECTION_REASON)
 
-    override suspend fun disconnect(deviceId: String): CommandResult =
-        CommandResult.Unsupported(SYSTEM_MANAGED_CONNECTION_REASON)
+        val currentJob = currentCoroutineContext()[Job]
+        val existingOpen = synchronized(sessionLock) {
+            val holder = sessions[deviceId]
+            val activeSession = holder?.session
+            if (activeSession != null && activeSession.state.value.isConnected) {
+                sessions[deviceId] = holder.copy(
+                    manuallyDisconnected = false,
+                    lastConnectError = null,
+                    likelyCompanionConflict = false,
+                    reconnectAttempts = 0,
+                )
+                return@synchronized activeSession
+            }
+            holder?.reconnectJob?.cancel()
+            holder?.job?.cancel()
+            holder?.session?.let(::closeQuietly)
+            sessions[deviceId] = ActiveSessionHolder(
+                driver = driver,
+                session = null,
+                job = currentJob,
+                reconnectJob = null,
+                manuallyDisconnected = false,
+                lastConnectError = null,
+                likelyCompanionConflict = false,
+                reconnectAttempts = 0,
+            )
+            null
+        }
+        if (existingOpen != null) {
+            return CommandResult.Success
+        }
+
+        return try {
+            openVendorSession(snapshot = snapshot, driver = driver, isManual = true)
+        } finally {
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId]
+                if (cur != null && cur.job === currentJob && cur.session == null) {
+                    sessions[deviceId] = cur.copy(job = null)
+                }
+            }
+        }
+    }
+
+    override suspend fun disconnect(deviceId: String): CommandResult {
+        val snapshot = inventory.devices.value.firstOrNull { it.device.id == deviceId }
+        val matchedDriver = snapshot?.let { matchVendorDriver(it.toDeviceFacts()) }
+        val hadSession = synchronized(sessionLock) { sessions.containsKey(deviceId) }
+        if (matchedDriver == null && !hadSession) {
+            return if (snapshot == null) {
+                CommandResult.Unsupported("Unknown device.")
+            } else {
+                CommandResult.Unsupported(SYSTEM_MANAGED_CONNECTION_REASON)
+            }
+        }
+
+        val toClose: DeviceSession?
+        val jobToCancel: Job?
+        val reconnectToCancel: Job?
+        synchronized(sessionLock) {
+            val holder = sessions[deviceId]
+            toClose = holder?.session
+            jobToCancel = holder?.job
+            reconnectToCancel = holder?.reconnectJob
+            val targetDriver = holder?.driver ?: matchedDriver
+            if (targetDriver != null) {
+                sessions[deviceId] = ActiveSessionHolder(
+                    driver = targetDriver,
+                    session = null,
+                    job = null,
+                    reconnectJob = null,
+                    manuallyDisconnected = true,
+                    lastConnectError = null,
+                    likelyCompanionConflict = false,
+                    reconnectAttempts = 0,
+                )
+            } else {
+                sessions.remove(deviceId)
+            }
+        }
+        reconnectToCancel?.cancel()
+        jobToCancel?.cancel()
+        closeQuietly(toClose)
+        _sessionStates.update { it - deviceId }
+
+        appendLog(
+            level = DiagnosticLevel.INFO,
+            tag = TAG,
+            message = "Closed vendor control session.",
+            deviceId = deviceId,
+        )
+        return CommandResult.Success
+    }
 
     override suspend fun setNoiseMode(deviceId: String, mode: NoiseMode): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetNoiseMode(mode))
 
     override suspend fun setAncStrength(deviceId: String, level: Int): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetAncStrength(level))
 
     override suspend fun setTransparencyStrength(deviceId: String, level: Int): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetTransparencyStrength(level))
 
     override suspend fun setAmbientVolume(deviceId: String, level: Int): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetAmbientVolume(level))
 
     override suspend fun setTouchLock(deviceId: String, locked: Boolean): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetTouchLock(locked))
 
     override suspend fun triggerFindDevice(deviceId: String): CommandResult =
-        CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+        sendCommand(deviceId, DeviceCommand.SetFindDevice(active = true))
 
-    override suspend fun sendCommand(deviceId: String, command: DeviceCommand): CommandResult =
-        when (command) {
-            is DeviceCommand.SetNoiseMode -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetAncStrength -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetTransparencyStrength -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetAmbientVolume -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetTouchLock -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetFindDevice -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetWearingDetection -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
-            is DeviceCommand.SetDeviceEq -> CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+    override suspend fun sendCommand(deviceId: String, command: DeviceCommand): CommandResult {
+        val commandLabel = when (command) {
+            is DeviceCommand.SetNoiseMode -> "SetNoiseMode(${command.mode})"
+            is DeviceCommand.SetAncStrength -> "SetAncStrength(${command.level})"
+            is DeviceCommand.SetTransparencyStrength -> "SetTransparencyStrength(${command.level})"
+            is DeviceCommand.SetAmbientVolume -> "SetAmbientVolume(${command.level})"
+            is DeviceCommand.SetTouchLock -> "SetTouchLock(${command.locked})"
+            is DeviceCommand.SetFindDevice -> "SetFindDevice(${command.active})"
+            is DeviceCommand.SetWearingDetection -> "SetWearingDetection(${command.enabled})"
+            is DeviceCommand.SetDeviceEq ->
+                "SetDeviceEq(enabled=${command.enabled}, preset=${command.presetId ?: "custom"})"
         }
+
+        val holder = synchronized(sessionLock) { sessions[deviceId] }
+        val openSession = holder?.session?.takeIf { it.state.value.isConnected }
+        if (openSession == null) {
+            val snapshot = inventory.devices.value.firstOrNull { it.device.id == deviceId }
+                ?: return CommandResult.Unsupported("Unknown device.")
+            if (matchVendorDriver(snapshot.toDeviceFacts()) == null) {
+                return CommandResult.Unsupported(NOISE_DRIVER_INACTIVE_REASON)
+            }
+            if (holder?.likelyCompanionConflict == true) {
+                return CommandResult.Rejected(COMPANION_CONFLICT_REASON)
+            }
+            return CommandResult.NotConnected
+        }
+
+        val result = openSession.send(command)
+        val outcomeText = when (result) {
+            CommandResult.Success -> "success"
+            CommandResult.Timeout -> "timeout"
+            CommandResult.NotConnected -> "not connected"
+            is CommandResult.Unsupported -> "unsupported (${MacRedactor.redactLogs(result.reason)})"
+            is CommandResult.Rejected -> "rejected (${MacRedactor.redactLogs(result.reason)})"
+        }
+        appendLog(
+            level = if (result is CommandResult.Success) DiagnosticLevel.INFO else DiagnosticLevel.WARN,
+            tag = TAG,
+            message = MacRedactor.redactLogs("Command $commandLabel -> $outcomeText"),
+            deviceId = deviceId,
+        )
+        return result
+    }
 
     override fun clearDiagnosticLogs() {
         inventory.clearLogs()
         _repositoryLogs.value = emptyList()
     }
+
+    private fun reconcileVendorSessions(snapshots: List<BluetoothDeviceSnapshot>) {
+        val snapshotsById = snapshots.associateBy { it.device.id }
+        val disconnectedHolders = mutableListOf<Pair<String, ActiveSessionHolder>>()
+        val toLaunch = mutableListOf<Pair<BluetoothDeviceSnapshot, VendorDriver>>()
+
+        synchronized(sessionLock) {
+            val iterator = sessions.entries.iterator()
+            while (iterator.hasNext()) {
+                val (deviceId, holder) = iterator.next()
+                val snapshot = snapshotsById[deviceId]
+                if (snapshot == null || !snapshot.device.isConnected) {
+                    disconnectedHolders.add(deviceId to holder)
+                    iterator.remove()
+                }
+            }
+
+            for (snapshot in snapshots) {
+                if (!snapshot.device.isConnected) continue
+                val deviceId = snapshot.device.id
+                val driver = matchVendorDriver(snapshot.toDeviceFacts()) ?: continue
+                val holder = sessions[deviceId]
+
+                val shouldAttach = when {
+                    holder == null -> true
+                    holder.manuallyDisconnected -> false
+                    holder.likelyCompanionConflict -> false
+                    holder.session?.state?.value?.isConnected == true -> false
+                    holder.job?.isActive == true -> false
+                    holder.reconnectJob?.isActive == true -> false
+                    else -> true
+                }
+                if (shouldAttach) {
+                    val launchJob = launchAutoOpenJobLocked(snapshot, driver, holder)
+                    sessions[deviceId] = ActiveSessionHolder(
+                        driver = driver,
+                        session = null,
+                        job = launchJob,
+                        reconnectJob = null,
+                        manuallyDisconnected = false,
+                        lastConnectError = null,
+                        likelyCompanionConflict = false,
+                        reconnectAttempts = holder?.reconnectAttempts ?: 0,
+                    )
+                    toLaunch.clear() // placeholder; job already launched under scope
+                }
+            }
+        }
+
+        if (disconnectedHolders.isNotEmpty()) {
+            val disconnectedIds = disconnectedHolders.map { it.first }.toSet()
+            _sessionStates.update { current -> current - disconnectedIds }
+            for ((deviceId, holder) in disconnectedHolders) {
+                uuidRefreshAttemptedDeviceIds.remove(deviceId)
+                holder.reconnectJob?.cancel()
+                holder.job?.cancel()
+                closeQuietly(holder.session)
+            }
+        }
+    }
+
+    private fun launchAutoOpenJobLocked(
+        snapshot: BluetoothDeviceSnapshot,
+        driver: VendorDriver,
+        previousHolder: ActiveSessionHolder?,
+    ): Job {
+        val deviceId = snapshot.device.id
+        previousHolder?.session?.let(::closeQuietly)
+        return scope.launch {
+            val myJob = currentCoroutineContext()[Job]
+            val result = try {
+                openVendorSession(snapshot = snapshot, driver = driver, isManual = false)
+            } finally {
+                synchronized(sessionLock) {
+                    val cur = sessions[deviceId]
+                    if (cur != null && cur.job === myJob && cur.session == null) {
+                        sessions[deviceId] = cur.copy(job = null)
+                    }
+                }
+            }
+            if (result is CommandResult.Rejected) {
+                scheduleReconnectIfEligible(deviceId, driver)
+            }
+        }
+    }
+
+    private suspend fun openVendorSession(
+        snapshot: BluetoothDeviceSnapshot,
+        driver: VendorDriver,
+        isManual: Boolean,
+    ): CommandResult = mutexForDevice(snapshot.device.id).withLock {
+        val deviceId = snapshot.device.id
+        val precheck = synchronized(sessionLock) {
+            val holder = sessions[deviceId]
+            when {
+                !isManual && holder?.manuallyDisconnected == true -> CommandResult.NotConnected
+                !isManual && holder?.likelyCompanionConflict == true ->
+                    CommandResult.Rejected(holder.lastConnectError ?: COMPANION_CONFLICT_REASON)
+                holder?.session?.state?.value?.isConnected == true -> CommandResult.Success
+                else -> null
+            }
+        }
+        if (precheck != null) {
+            return@withLock precheck
+        }
+
+        var effectiveSnapshot = inventory.devices.value.firstOrNull { it.device.id == deviceId } ?: snapshot
+        if (effectiveSnapshot.device.serviceUuids.isEmpty() && uuidRefreshAttemptedDeviceIds.add(deviceId)) {
+            inventory.refresh()
+            effectiveSnapshot = inventory.devices.value.firstOrNull { it.device.id == deviceId }
+                ?: effectiveSnapshot
+        }
+
+        if (!effectiveSnapshot.device.isConnected) {
+            return@withLock CommandResult.NotConnected
+        }
+
+        val btDevice = inventory.resolveBluetoothDevice(deviceId)
+        if (btDevice == null) {
+            val reason = "Bluetooth device handle unavailable; refresh inventory and retry."
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)
+                sessions[deviceId] = cur.copy(
+                    session = null,
+                    lastConnectError = reason,
+                )
+            }
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = reason,
+                deviceId = deviceId,
+            )
+            return@withLock CommandResult.NotConnected
+        }
+
+        val candidateUuids = candidateUuidsFor(driver)
+        val transport = try {
+            withContext(ioDispatcher) {
+                rfcommConnector.open(
+                    device = btDevice,
+                    candidateUuids = candidateUuids,
+                    hasConnectPermission = ::hasConnectPermission,
+                    isDiscoveryActive = ::isDiscoveryActiveSafely,
+                    cancelDiscovery = ::cancelDiscoverySafely,
+                    logSink = protocolLogSink,
+                    deviceId = deviceId,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TransportConnectException) {
+            val reason = if (e.likelyCompanionConflict) {
+                COMPANION_CONFLICT_REASON
+            } else {
+                MacRedactor.redactLogs(e.message ?: "Failed to open RFCOMM control channel.")
+            }
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)
+                sessions[deviceId] = cur.copy(
+                    session = null,
+                    lastConnectError = reason,
+                    likelyCompanionConflict = e.likelyCompanionConflict,
+                )
+            }
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = reason,
+                deviceId = deviceId,
+            )
+            return@withLock CommandResult.Rejected(reason)
+        } catch (t: Throwable) {
+            val reason = MacRedactor.redactLogs(t.message ?: "Failed to open RFCOMM control channel.")
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)
+                sessions[deviceId] = cur.copy(
+                    session = null,
+                    lastConnectError = reason,
+                )
+            }
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = reason,
+                deviceId = deviceId,
+            )
+            return@withLock CommandResult.Rejected(reason)
+        }
+
+        val session = try {
+            driver.open(effectiveSnapshot.toDeviceFacts(), transport)
+        } catch (e: CancellationException) {
+            closeQuietly(transport)
+            throw e
+        } catch (t: Throwable) {
+            closeQuietly(transport)
+            val reason = MacRedactor.redactLogs(t.message ?: "Vendor driver failed to open session.")
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)
+                sessions[deviceId] = cur.copy(
+                    session = null,
+                    lastConnectError = reason,
+                )
+            }
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = reason,
+                deviceId = deviceId,
+            )
+            return@withLock CommandResult.Rejected(reason)
+        }
+
+        val initialState = session.state.value
+        if (!initialState.isConnected && initialState.lastError != null) {
+            val reason = MacRedactor.redactLogs(initialState.lastError)
+            closeQuietly(session)
+            synchronized(sessionLock) {
+                val cur = sessions[deviceId] ?: ActiveSessionHolder(driver = driver)
+                sessions[deviceId] = cur.copy(
+                    session = null,
+                    lastConnectError = reason,
+                    likelyCompanionConflict = initialState.companionAppConflict,
+                )
+            }
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = reason,
+                deviceId = deviceId,
+            )
+            return@withLock CommandResult.Rejected(reason)
+        }
+
+        val aborted = synchronized(sessionLock) {
+            val cur = sessions[deviceId]
+            cur?.manuallyDisconnected == true ||
+                inventory.devices.value.none { it.device.id == deviceId && it.device.isConnected }
+        }
+        if (aborted) {
+            closeQuietly(session)
+            return@withLock CommandResult.NotConnected
+        }
+
+        val collectorJob = scope.launch {
+            combine(session.state, session.capabilities) { state, caps ->
+                state to caps
+            }.collect { (state, caps) ->
+                handleSessionEmission(deviceId, driver, session, state, caps)
+            }
+        }
+
+        synchronized(sessionLock) {
+            val cur = sessions[deviceId]
+            cur?.reconnectJob?.cancel()
+            if (cur?.session != null && cur.session !== session) {
+                closeQuietly(cur.session)
+            }
+            sessions[deviceId] = ActiveSessionHolder(
+                driver = driver,
+                session = session,
+                job = collectorJob,
+                reconnectJob = null,
+                manuallyDisconnected = false,
+                lastConnectError = null,
+                likelyCompanionConflict = false,
+                reconnectAttempts = cur?.reconnectAttempts ?: 0,
+            )
+        }
+
+        handleSessionEmission(
+            deviceId = deviceId,
+            driver = driver,
+            session = session,
+            state = session.state.value,
+            capabilities = session.capabilities.value,
+        )
+
+        appendLog(
+            level = DiagnosticLevel.INFO,
+            tag = TAG,
+            message = "Opened ${driver.id} vendor session.",
+            deviceId = deviceId,
+        )
+        CommandResult.Success
+    }
+
+    private fun handleSessionEmission(
+        deviceId: String,
+        driver: VendorDriver,
+        session: DeviceSession,
+        state: DeviceState,
+        capabilities: Set<Capability>,
+    ) {
+        var shouldScheduleReconnect = false
+        var droppedJob: Job? = null
+
+        synchronized(sessionLock) {
+            val holder = sessions[deviceId] ?: return
+            if (holder.session !== session) return
+
+            if (state.isConnected) {
+                if (holder.reconnectAttempts != 0 ||
+                    holder.lastConnectError != null ||
+                    holder.likelyCompanionConflict
+                ) {
+                    sessions[deviceId] = holder.copy(
+                        reconnectAttempts = 0,
+                        lastConnectError = null,
+                        likelyCompanionConflict = false,
+                    )
+                }
+            } else {
+                droppedJob = holder.job
+                val isCompanionConflict = state.companionAppConflict
+                val error = state.lastError?.let { MacRedactor.redactLogs(it) }
+                    ?: if (isCompanionConflict) COMPANION_CONFLICT_REASON else null
+                sessions[deviceId] = holder.copy(
+                    session = null,
+                    job = null,
+                    lastConnectError = error,
+                    likelyCompanionConflict = isCompanionConflict,
+                )
+                val deviceStillConnected = inventory.devices.value.any {
+                    it.device.id == deviceId && it.device.isConnected
+                }
+                shouldScheduleReconnect = deviceStillConnected &&
+                    !holder.manuallyDisconnected &&
+                    !isCompanionConflict
+            }
+        }
+
+        if (state.isConnected) {
+            _sessionStates.update { current ->
+                current + (
+                    deviceId to SessionOverlay(
+                        driverId = driver.id,
+                        supportStatus = driver.status,
+                        deviceState = state,
+                        capabilities = capabilities,
+                    )
+                )
+            }
+        } else {
+            _sessionStates.update { current -> current - deviceId }
+            droppedJob?.cancel()
+            closeQuietly(session)
+            if (shouldScheduleReconnect) {
+                appendLog(
+                    level = DiagnosticLevel.WARN,
+                    tag = TAG,
+                    message = "Vendor control session dropped unexpectedly; scheduling reconnect.",
+                    deviceId = deviceId,
+                )
+                scheduleReconnectIfEligible(deviceId, driver)
+            }
+        }
+    }
+
+    private fun scheduleReconnectIfEligible(deviceId: String, driver: VendorDriver) {
+        synchronized(sessionLock) {
+            val holder = sessions[deviceId] ?: return
+            if (holder.manuallyDisconnected || holder.likelyCompanionConflict) return
+            if (holder.session?.state?.value?.isConnected == true) return
+            if (holder.reconnectJob?.isActive == true || holder.job?.isActive == true) return
+            if (holder.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+                appendLog(
+                    level = DiagnosticLevel.WARN,
+                    tag = TAG,
+                    message = "Vendor reconnect attempts exhausted ($MAX_RECONNECT_ATTEMPTS).",
+                    deviceId = deviceId,
+                )
+                return
+            }
+            val stillConnected = inventory.devices.value.any {
+                it.device.id == deviceId && it.device.isConnected
+            }
+            if (!stillConnected) return
+
+            val attemptIndex = holder.reconnectAttempts
+            val delayMs = ReconnectBackoff.computeDelayMs(attempt = attemptIndex)
+            val reconnectJob = scope.launch {
+                val myJob = currentCoroutineContext()[Job]
+                delay(delayMs)
+
+                val latestSnapshot = inventory.devices.value.firstOrNull {
+                    it.device.id == deviceId && it.device.isConnected
+                }
+                if (latestSnapshot == null) {
+                    synchronized(sessionLock) {
+                        val cur = sessions[deviceId]
+                        if (cur != null && cur.reconnectJob === myJob) {
+                            sessions[deviceId] = cur.copy(reconnectJob = null)
+                        }
+                    }
+                    return@launch
+                }
+
+                synchronized(sessionLock) {
+                    val cur = sessions[deviceId]
+                    if (cur == null || cur.manuallyDisconnected || cur.likelyCompanionConflict) {
+                        return@launch
+                    }
+                    sessions[deviceId] = cur.copy(
+                        reconnectJob = null,
+                        job = myJob,
+                        reconnectAttempts = attemptIndex + 1,
+                    )
+                }
+
+                appendLog(
+                    level = DiagnosticLevel.INFO,
+                    tag = TAG,
+                    message = "Reconnecting ${driver.id} session (attempt ${attemptIndex + 1}/$MAX_RECONNECT_ATTEMPTS).",
+                    deviceId = deviceId,
+                )
+
+                val result = try {
+                    openVendorSession(
+                        snapshot = latestSnapshot,
+                        driver = driver,
+                        isManual = false,
+                    )
+                } finally {
+                    synchronized(sessionLock) {
+                        val cur = sessions[deviceId]
+                        if (cur != null && cur.job === myJob && cur.session == null) {
+                            sessions[deviceId] = cur.copy(job = null)
+                        }
+                    }
+                }
+                if (result is CommandResult.Rejected) {
+                    scheduleReconnectIfEligible(deviceId, driver)
+                }
+            }
+            sessions[deviceId] = holder.copy(reconnectJob = reconnectJob)
+        }
+    }
+
+    private fun matchVendorDriver(facts: DeviceFacts): VendorDriver? {
+        var bestFamily: VendorDriver? = null
+        for (driver in drivers) {
+            when (driver.match(facts)) {
+                MatchScore.EXACT -> return driver
+                MatchScore.FAMILY -> if (bestFamily == null) {
+                    bestFamily = driver
+                }
+                MatchScore.GENERIC,
+                MatchScore.NONE,
+                -> Unit
+            }
+        }
+        return bestFamily
+    }
+
+    private fun candidateUuidsFor(driver: VendorDriver): List<String> = when (driver) {
+        is GalaxyBuds2Driver -> GalaxyBuds2Driver.CANDIDATE_SERVICE_UUIDS
+        is RedmiBuds6Driver -> RedmiBuds6Driver.CANDIDATE_SERVICE_UUIDS
+        else -> emptyList()
+    }
+
+    private fun mutexForDevice(deviceId: String): Mutex =
+        connectMutexByDevice.getOrPut(deviceId) { Mutex() }
 
     private fun stopScanInternal(logStop: Boolean) {
         val scanner: BluetoothLeScanner?
@@ -443,9 +1109,18 @@ class LiveBluetoothRepository(
         }
     }
 
-    private fun toManagedDevice(snapshot: BluetoothDeviceSnapshot): ManagedDevice {
-        val battery = snapshot.battery
-        val capabilities = buildSet {
+    private fun toManagedDevice(
+        snapshot: BluetoothDeviceSnapshot,
+        overlay: SessionOverlay?,
+    ): ManagedDevice {
+        val activeOverlay = overlay?.takeIf { it.deviceState.isConnected }
+        val battery = if (activeOverlay != null) {
+            mergeBattery(snapshot.battery, activeOverlay.deviceState.battery)
+        } else {
+            snapshot.battery
+        }
+
+        val inventoryCapabilities = buildSet {
             if (battery.singlePercent != null) {
                 add(Capability.BATTERY_SINGLE)
             }
@@ -464,46 +1139,98 @@ class LiveBluetoothRepository(
             }
         }
 
-        return ManagedDevice(
-            id = snapshot.device.id,
-            name = snapshot.device.name,
-            kind = snapshot.device.kind,
-            supportStatus = snapshot.supportStatus,
-            driverId = GenericDriver.DRIVER_ID,
-            isConnected = snapshot.device.isConnected,
-            connectionProfile = snapshot.connectionProfile,
-            battery = battery,
-            noiseMode = null,
-            ancStrength = null,
-            transparencyStrength = null,
-            ambientVolume = null,
-            wearDetected = null,
-            touchLocked = null,
-            firmwareVersion = null,
-            capabilities = capabilities,
-            serviceUuids = snapshot.device.serviceUuids,
+        return if (activeOverlay != null) {
+            val state = activeOverlay.deviceState
+            ManagedDevice(
+                id = snapshot.device.id,
+                name = snapshot.device.name,
+                kind = snapshot.device.kind,
+                supportStatus = activeOverlay.supportStatus,
+                driverId = activeOverlay.driverId,
+                isConnected = snapshot.device.isConnected,
+                connectionProfile = snapshot.connectionProfile,
+                battery = battery,
+                noiseMode = state.noiseMode,
+                ancStrength = state.ancStrength,
+                transparencyStrength = state.transparencyStrength,
+                ambientVolume = state.ambientVolume,
+                wearDetected = state.wearDetected,
+                touchLocked = state.touchLocked,
+                firmwareVersion = state.firmwareVersion,
+                capabilities = inventoryCapabilities + activeOverlay.capabilities,
+                serviceUuids = snapshot.device.serviceUuids,
+            )
+        } else {
+            ManagedDevice(
+                id = snapshot.device.id,
+                name = snapshot.device.name,
+                kind = snapshot.device.kind,
+                supportStatus = snapshot.supportStatus,
+                driverId = GenericDriver.DRIVER_ID,
+                isConnected = snapshot.device.isConnected,
+                connectionProfile = snapshot.connectionProfile,
+                battery = battery,
+                noiseMode = null,
+                ancStrength = null,
+                transparencyStrength = null,
+                ambientVolume = null,
+                wearDetected = null,
+                touchLocked = null,
+                firmwareVersion = null,
+                capabilities = inventoryCapabilities,
+                serviceUuids = snapshot.device.serviceUuids,
+            )
+        }
+    }
+
+    private fun mergeBattery(
+        inventoryBattery: BatteryStatus,
+        vendorBattery: BatteryStatus,
+    ): BatteryStatus {
+        val hasVendorLrCase = vendorBattery.leftPercent != null ||
+            vendorBattery.rightPercent != null ||
+            vendorBattery.casePercent != null
+        val hasVendorCharging = vendorBattery.isChargingLeft != null ||
+            vendorBattery.isChargingRight != null ||
+            vendorBattery.isChargingCase != null ||
+            vendorBattery.isChargingSingle != null
+        if (!vendorBattery.hasAnyReading && !hasVendorCharging) {
+            return inventoryBattery
+        }
+        return BatteryStatus(
+            singlePercent = vendorBattery.singlePercent
+                ?: if (hasVendorLrCase) null else inventoryBattery.singlePercent,
+            leftPercent = vendorBattery.leftPercent ?: inventoryBattery.leftPercent,
+            rightPercent = vendorBattery.rightPercent ?: inventoryBattery.rightPercent,
+            casePercent = vendorBattery.casePercent ?: inventoryBattery.casePercent,
+            isChargingSingle = vendorBattery.isChargingSingle ?: inventoryBattery.isChargingSingle,
+            isChargingLeft = vendorBattery.isChargingLeft ?: inventoryBattery.isChargingLeft,
+            isChargingRight = vendorBattery.isChargingRight ?: inventoryBattery.isChargingRight,
+            isChargingCase = vendorBattery.isChargingCase ?: inventoryBattery.isChargingCase,
+            updatedAtEpochMs = vendorBattery.updatedAtEpochMs ?: inventoryBattery.updatedAtEpochMs,
         )
     }
 
     private fun resolveActiveDevice(
         snapshots: List<BluetoothDeviceSnapshot>,
+        overlays: Map<String, SessionOverlay>,
         selectedId: String?,
     ): ManagedDevice? {
         val selected = selectedId?.let { id ->
             snapshots.firstOrNull { it.device.id == id && it.device.isConnected }
         }
         if (selected != null) {
-            return toManagedDevice(selected)
+            return toManagedDevice(selected, overlays[selected.device.id])
         }
 
         val activeOutput = snapshots.firstOrNull { it.isActiveAudioOutput }
         if (activeOutput != null) {
-            return toManagedDevice(activeOutput)
+            return toManagedDevice(activeOutput, overlays[activeOutput.device.id])
         }
 
         val firstConnected = snapshots.firstOrNull { it.device.isConnected }
         if (firstConnected != null) {
-            return toManagedDevice(firstConnected)
+            return toManagedDevice(firstConnected, overlays[firstConnected.device.id])
         }
 
         return null
@@ -548,6 +1275,33 @@ class LiveBluetoothRepository(
                 if (redacted == entry.message) entry else entry.copy(message = redacted)
             }
 
+    private fun BluetoothDeviceSnapshot.toDeviceFacts(): DeviceFacts = DeviceFacts(
+        id = device.id,
+        name = device.name,
+        kind = device.kind,
+        serviceUuids = device.serviceUuids,
+    )
+
+    private fun DeviceState.toDeviceEqState(): DeviceEqState {
+        val presetId = deviceEqPresetId
+        val presetGains = presetId?.let { id ->
+            EqBuiltInPresets.all.firstOrNull { it.id == id }?.gainsDb
+        }
+        val customGains = deviceEqCustomGainsDb?.let { raw ->
+            if (raw.size == EqBuiltInPresets.bandsHz.size) {
+                raw
+            } else {
+                EqBuiltInPresets.interpolateToBands(raw, EqBuiltInPresets.bandsHz.size)
+            }
+        }
+        val gainsDb = customGains ?: presetGains ?: List(EqBuiltInPresets.bandsHz.size) { 0f }
+        return DeviceEqState(
+            selectedPresetId = presetId,
+            gainsDb = gainsDb,
+            isEnabled = deviceEqEnabled,
+        )
+    }
+
     private fun hasScanPermission(): Boolean =
         ContextCompat.checkSelfPermission(
             appContext,
@@ -562,6 +1316,30 @@ class LiveBluetoothRepository(
 
     private fun hasScanAndConnectPermissions(): Boolean =
         hasScanPermission() && hasConnectPermission()
+
+    @SuppressLint("MissingPermission")
+    private fun isDiscoveryActiveSafely(): Boolean {
+        if (!hasScanAndConnectPermissions()) return false
+        return try {
+            bluetoothManager?.adapter?.isDiscovering == true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun cancelDiscoverySafely() {
+        if (!hasScanAndConnectPermissions()) return
+        try {
+            bluetoothManager?.adapter?.cancelDiscovery()
+        } catch (se: SecurityException) {
+            appendLog(
+                level = DiagnosticLevel.WARN,
+                tag = TAG,
+                message = "SecurityException cancelling Bluetooth discovery: ${se.message}",
+            )
+        }
+    }
 
     @SuppressLint("MissingPermission")
     private fun startBleScanSafely(
@@ -671,6 +1449,15 @@ class LiveBluetoothRepository(
         else -> BluetoothTransportType.UNKNOWN
     }
 
+    private fun closeQuietly(closeable: AutoCloseable?) {
+        if (closeable == null) return
+        try {
+            closeable.close()
+        } catch (_: Exception) {
+            // Best-effort close on teardown.
+        }
+    }
+
     private fun appendLog(
         level: DiagnosticLevel,
         tag: String,
@@ -689,15 +1476,36 @@ class LiveBluetoothRepository(
         }
     }
 
+    private data class ActiveSessionHolder(
+        val driver: VendorDriver,
+        val session: DeviceSession? = null,
+        val job: Job? = null,
+        val reconnectJob: Job? = null,
+        val manuallyDisconnected: Boolean = false,
+        val lastConnectError: String? = null,
+        val likelyCompanionConflict: Boolean = false,
+        val reconnectAttempts: Int = 0,
+    )
+
+    private data class SessionOverlay(
+        val driverId: String,
+        val supportStatus: SupportStatus,
+        val deviceState: DeviceState,
+        val capabilities: Set<Capability>,
+    )
+
     companion object {
         private const val TAG = "LiveBluetoothRepo"
         private const val MAX_LOG_ENTRIES = 200
         private const val SCAN_TIMEOUT_MS = 12_000L
+        private const val MAX_RECONNECT_ATTEMPTS = 3
         private const val MASKED_MAC_FALLBACK = "XX:XX:XX:XX:XX:XX"
 
         private const val NOISE_DRIVER_INACTIVE_REASON =
             "Noise control driver is not active for this device yet."
         private const val SYSTEM_MANAGED_CONNECTION_REASON =
             "Android manages audio profile connections in system Bluetooth settings."
+        private const val COMPANION_CONFLICT_REASON =
+            "Could not open control channel; force-stop Galaxy Wearable / Xiaomi Earbuds and retry."
     }
 }
