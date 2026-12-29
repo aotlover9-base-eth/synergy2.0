@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc4`):** Fixed R8 full-mode stripping of `WorkDatabase_Impl.<init>()` on startup (`proguard-rules.pro`), building `m4-rc4` (`versionCode=4`) on GitHub Actions.
+- **M4 — Extras, polish, and release (`m4-rc4`):** **CI GREEN (`run 52580580004`, `131/131` tests, `0` failures, `0` skipped)** — `1.0.0-rc3` (`versionCode=4`) signed release APK installed and launched cold (`463 ms`) on `f86d51c1` (`24069PC21I`) with zero crashes; awaiting owner verification of theme switches, button interactions, animation smoothness, and §18.3 hardware checklist before `v1.0.0`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -9,10 +9,10 @@
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Gate (`m3-rc5`)** CI green (`run 52573515338`) — GitHub pre-release APK published
-- [x] **M4 Gate (`m4-rc1` -> `m4-rc3`):** Verified negative-corner-radius crash root cause in logcat (`Corner size in Px can't be negative`), fixed all animated pill switches/chips, optimized navigation/shared-element/draw-phase animations, CI green (`52578834075`), installed `1.0.0-rc2` (`versionCode=3`) on `f86d51c1`
+- [x] **M4 Gate (`m4-rc1` -> `m4-rc4`):** Fixed negative-corner-radius crash on theme/noise-mode/strength/EQ switches, optimized animations & `SharedTransitionLayout` transitions, fixed R8 `WorkDatabase_Impl` startup crash, CI green (`52580580004`), verified cold launch on `f86d51c1`
 
 ## Next
-- [ ] Verify theme switches, noise-mode/strength/EQ switches, and animation smoothness on `f86d51c1` (`1.0.0-rc2`)
+- [ ] Verify theme switches (`System` / `Light` / `Dark` / `AMOLED`, `Dynamic` / `Synergy`), noise-mode/strength/EQ buttons, and animation/transition smoothness on `f86d51c1` (`1.0.0-rc3`)
 - [ ] Run full §18.3 hardware verification checklist (Galaxy Buds2, Redmi Buds 6, Bluetooth speaker, tile, widget, ongoing notification, pop-up, 10-minute screen-off check), then tag `v1.0.0`
 
 ## Open Problems & Risks
