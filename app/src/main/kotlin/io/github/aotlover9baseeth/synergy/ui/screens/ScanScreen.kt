@@ -122,6 +122,12 @@ fun ScanScreen(
             )
         }
     }
+    val nearbyUnbonded = remember(uiState.visibleDevices) {
+        uiState.visibleDevices.filterNot { it.isBonded }
+    }
+    val alreadyPaired = remember(uiState.visibleDevices) {
+        uiState.visibleDevices.filter { it.isBonded }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
@@ -203,13 +209,6 @@ fun ScanScreen(
                         foundCount = uiState.visibleDevices.size,
                         onToggleScanning = onToggleScanning,
                     )
-                }
-
-                val nearbyUnbonded = remember(uiState.visibleDevices) {
-                    uiState.visibleDevices.filterNot { it.isBonded }
-                }
-                val alreadyPaired = remember(uiState.visibleDevices) {
-                    uiState.visibleDevices.filter { it.isBonded }
                 }
 
                 item(key = "nearby_header") {

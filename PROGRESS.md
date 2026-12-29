@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc5`):** Fixed empty `CompanionDeviceManager` chooser (permissive Classic + BLE filters, stop active scan before launching CDM), added Classic Bluetooth Inquiry (`ACTION_FOUND`) alongside BLE scan, fixed `ScanViewModel.isScanning` tracking in Live Mode, and separated unbonded (`Pair`) vs already-paired (`Open`) sections on `ScanScreen`; building `m4-rc5` (`versionCode=5`) on GitHub Actions.
+- **M4 — Extras, polish, and release (`m4-rc6`):** Fixed `DeviceKind` import in `LiveBluetoothRepository` and hoisted `remember` out of `LazyListScope` in `ScanScreen` (`versionCode=5`, `1.0.0-rc4`), building `m4-rc6` on GitHub Actions.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`

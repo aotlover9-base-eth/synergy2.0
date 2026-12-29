@@ -28,6 +28,7 @@ import io.github.aotlover9baseeth.synergy.bluetooth.CompanionPairingManager
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceClassifier
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceCommand
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceFacts
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceKind
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceRepository
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceSession
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceState
