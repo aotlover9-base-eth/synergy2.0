@@ -1,25 +1,37 @@
 package io.github.aotlover9baseeth.synergy.ui.state
 
+import android.content.IntentSender
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.audio.EqPreset
+import io.github.aotlover9baseeth.synergy.bluetooth.BluetoothTransportType
+import io.github.aotlover9baseeth.synergy.bluetooth.ConnectionProfile
 import io.github.aotlover9baseeth.synergy.bluetooth.DeviceKind
+import io.github.aotlover9baseeth.synergy.bluetooth.DeviceRepository
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLevel
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLogEntry
 import io.github.aotlover9baseeth.synergy.bluetooth.DiscoveredBluetoothDevice
 import io.github.aotlover9baseeth.synergy.bluetooth.ManagedDevice
+import io.github.aotlover9baseeth.synergy.bluetooth.PairingLaunchResult
 import io.github.aotlover9baseeth.synergy.data.AppSettingsState
 import io.github.aotlover9baseeth.synergy.data.AppSettingsStore
 import io.github.aotlover9baseeth.synergy.data.DemoDeviceRepository
 import io.github.aotlover9baseeth.synergy.data.DemoHomeScenario
+import io.github.aotlover9baseeth.synergy.data.HybridDeviceRepository
+import io.github.aotlover9baseeth.synergy.data.SynergyPreferencesStore
 import io.github.aotlover9baseeth.synergy.designsystem.theme.SynergyColorSource
 import io.github.aotlover9baseeth.synergy.designsystem.theme.SynergyThemeMode
 import io.github.aotlover9baseeth.synergy.protocol.Capability
 import io.github.aotlover9baseeth.synergy.protocol.CommandResult
 import io.github.aotlover9baseeth.synergy.protocol.NoiseMode
+import io.github.aotlover9baseeth.synergy.protocol.SupportStatus
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * UI state for the Home screen across all 8 [DemoHomeScenario] modes.
+ * UI state for the Home screen across Live Mode and all 8 [DemoHomeScenario] modes.
  */
 data class HomeUiState(
     val scenario: DemoHomeScenario = DemoHomeScenario.NORMAL,
@@ -49,10 +61,44 @@ data class HomeUiState(
 /**
  * State holder for the Home screen with optimistic noise-mode updates and automatic rollback.
  */
-class HomeViewModel(
-    private val repo: DemoDeviceRepository,
-    private val settings: AppSettingsStore,
+class HomeViewModel private constructor(
+    private val repo: HybridDeviceRepository,
+    private val settingsState: StateFlow<AppSettingsState>,
+    private val ownedScope: CoroutineScope? = null,
 ) : ViewModel() {
+
+    constructor(
+        repo: HybridDeviceRepository,
+        preferencesStore: SynergyPreferencesStore? = null,
+    ) : this(
+        repo = repo,
+        settingsState = preferencesStore?.state
+            ?: MutableStateFlow(AppSettingsState(demoModeEnabled = false)),
+    )
+
+    constructor(
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+    ) : this(
+        repo = repo,
+        settings = settings,
+        ownedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    )
+
+    private constructor(
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+        ownedScope: CoroutineScope,
+    ) : this(
+        repo = HybridDeviceRepository(
+            demoRepository = repo,
+            liveRepository = repo,
+            settingsStore = settings,
+            scope = ownedScope,
+        ),
+        settingsState = settings.state,
+        ownedScope = ownedScope,
+    )
 
     private val optimisticNoiseModes = MutableStateFlow<Map<String, NoiseMode>>(emptyMap())
     private val pendingNoiseRequest = MutableStateFlow<Pair<String, NoiseMode>?>(null)
@@ -72,7 +118,7 @@ class HomeViewModel(
         pendingNoiseRequest,
         isRefreshing,
         explicitError,
-        settings.state,
+        settingsState,
     ) { optimistic, pending, refreshing, error, appSettings ->
         HomeInternalFlags(
             optimisticModes = optimistic,
@@ -83,13 +129,28 @@ class HomeViewModel(
         )
     }
 
+    private val liveBluetoothFlags = combine(
+        repo.liveHasConnectPermission,
+        repo.liveIsBluetoothEnabled,
+    ) { hasPermission, btEnabled ->
+        hasPermission to btEnabled
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         repo.homeScenario,
         repo.managedDevices,
         repo.activeDevice,
         internalFlags,
-    ) { scenario, devices, active, flags ->
-        buildHomeUiState(scenario, devices, active, flags)
+        liveBluetoothFlags,
+    ) { scenario, devices, active, flags, (liveHasPermission, liveBtEnabled) ->
+        buildHomeUiState(
+            scenario = scenario,
+            devices = devices,
+            active = active,
+            flags = flags,
+            liveHasPermission = liveHasPermission,
+            liveBluetoothEnabled = liveBtEnabled,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -102,8 +163,10 @@ class HomeViewModel(
                 pending = null,
                 refreshing = false,
                 error = null,
-                settingsState = settings.state.value,
+                settingsState = settingsState.value,
             ),
+            liveHasPermission = repo.liveHasConnectPermission.value,
+            liveBluetoothEnabled = repo.liveIsBluetoothEnabled.value,
         ),
     )
 
@@ -182,11 +245,18 @@ class HomeViewModel(
         explicitError.value = null
     }
 
+    override fun onCleared() {
+        ownedScope?.cancel()
+        super.onCleared()
+    }
+
     private fun buildHomeUiState(
         scenario: DemoHomeScenario,
         devices: List<ManagedDevice>,
         active: ManagedDevice?,
         flags: HomeInternalFlags,
+        liveHasPermission: Boolean,
+        liveBluetoothEnabled: Boolean,
     ): HomeUiState {
         val overlaidDevices = devices.map { device ->
             val pendingMode = flags.optimisticModes[device.id]
@@ -197,7 +267,23 @@ class HomeViewModel(
             if (pendingMode != null) current.copy(noiseMode = pendingMode) else current
         }
 
-        val scenarioError = if (scenario == DemoHomeScenario.ERROR) {
+        val isDemo = flags.settingsState.demoModeEnabled
+        val hasBluetoothPermission = if (isDemo) {
+            scenario != DemoHomeScenario.NO_PERMISSION
+        } else {
+            liveHasPermission
+        }
+        val isBluetoothEnabled = if (isDemo) {
+            scenario != DemoHomeScenario.BLUETOOTH_OFF
+        } else {
+            liveBluetoothEnabled
+        }
+        val isLoading = if (isDemo) {
+            scenario == DemoHomeScenario.LOADING
+        } else {
+            false
+        }
+        val scenarioError = if (isDemo && scenario == DemoHomeScenario.ERROR) {
             "Demo Bluetooth service error: GATT session failed (simulated)."
         } else {
             null
@@ -205,16 +291,16 @@ class HomeViewModel(
 
         return HomeUiState(
             scenario = scenario,
-            isLoading = scenario == DemoHomeScenario.LOADING,
+            isLoading = isLoading,
             isRefreshing = flags.refreshing,
-            hasBluetoothPermission = scenario != DemoHomeScenario.NO_PERMISSION,
-            isBluetoothEnabled = scenario != DemoHomeScenario.BLUETOOTH_OFF,
+            hasBluetoothPermission = hasBluetoothPermission,
+            isBluetoothEnabled = isBluetoothEnabled,
             devices = overlaidDevices,
             activeDevice = overlaidActive,
             pendingNoiseMode = flags.pending?.second,
             pendingDeviceId = flags.pending?.first,
             errorMessage = flags.error ?: scenarioError,
-            demoModeEnabled = flags.settingsState.demoModeEnabled,
+            demoModeEnabled = isDemo,
         )
     }
 }
@@ -241,11 +327,51 @@ data class DeviceDetailUiState(
 /**
  * State holder for a single device's capabilities, local overrides, and Find Device safety flow.
  */
-class DeviceDetailViewModel(
+class DeviceDetailViewModel private constructor(
     private val deviceId: String,
-    private val repo: DemoDeviceRepository,
-    private val settings: AppSettingsStore,
+    private val repo: HybridDeviceRepository,
+    private val settingsState: StateFlow<AppSettingsState>,
+    private val ownedScope: CoroutineScope? = null,
 ) : ViewModel() {
+
+    constructor(
+        deviceId: String,
+        repo: HybridDeviceRepository,
+        preferencesStore: SynergyPreferencesStore? = null,
+    ) : this(
+        deviceId = deviceId,
+        repo = repo,
+        settingsState = preferencesStore?.state
+            ?: MutableStateFlow(AppSettingsState(demoModeEnabled = false)),
+    )
+
+    constructor(
+        deviceId: String,
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+    ) : this(
+        deviceId = deviceId,
+        repo = repo,
+        settings = settings,
+        ownedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    )
+
+    private constructor(
+        deviceId: String,
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+        ownedScope: CoroutineScope,
+    ) : this(
+        deviceId = deviceId,
+        repo = HybridDeviceRepository(
+            demoRepository = repo,
+            liveRepository = repo,
+            settingsStore = settings,
+            scope = ownedScope,
+        ),
+        settingsState = settings.state,
+        ownedScope = ownedScope,
+    )
 
     private data class DetailLocalFlags(
         val pendingNoiseMode: NoiseMode? = null,
@@ -262,7 +388,7 @@ class DeviceDetailViewModel(
         repo.managedDevices,
         repo.localAliases,
         repo.kindOverrides,
-        settings.state,
+        settingsState,
         localFlags,
     ) { devices, aliases, kindOverrides, appSettings, flags ->
         buildDetailState(devices, aliases, kindOverrides, appSettings, flags)
@@ -273,7 +399,7 @@ class DeviceDetailViewModel(
             devices = repo.managedDevices.value,
             aliases = repo.localAliases.value,
             kindOverrides = repo.kindOverrides.value,
-            appSettings = settings.state.value,
+            appSettings = settingsState.value,
             flags = localFlags.value,
         ),
     )
@@ -365,6 +491,11 @@ class DeviceDetailViewModel(
 
     fun dismissError() {
         localFlags.update { it.copy(errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        ownedScope?.cancel()
+        super.onCleared()
     }
 
     private fun startFindDeviceRing() {
@@ -461,19 +592,62 @@ data class EqualizerUiState(
 /**
  * State holder for Device/Phone EQ targets, custom preset CRUD, JSON round-trip, and stacking warnings.
  */
-class EqualizerViewModel(
+class EqualizerViewModel private constructor(
     private val deviceId: String,
-    private val repo: DemoDeviceRepository,
-    private val settings: AppSettingsStore,
+    private val repo: HybridDeviceRepository,
+    private val settingsState: StateFlow<AppSettingsState>,
+    private val preferencesStore: SynergyPreferencesStore?,
+    private val ownedScope: CoroutineScope? = null,
 ) : ViewModel() {
+
+    constructor(
+        deviceId: String,
+        repo: HybridDeviceRepository,
+        preferencesStore: SynergyPreferencesStore? = null,
+    ) : this(
+        deviceId = deviceId,
+        repo = repo,
+        settingsState = preferencesStore?.state
+            ?: MutableStateFlow(AppSettingsState(demoModeEnabled = false)),
+        preferencesStore = preferencesStore,
+    )
+
+    constructor(
+        deviceId: String,
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+    ) : this(
+        deviceId = deviceId,
+        repo = repo,
+        settings = settings,
+        ownedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    )
+
+    private constructor(
+        deviceId: String,
+        repo: DemoDeviceRepository,
+        settings: AppSettingsStore,
+        ownedScope: CoroutineScope,
+    ) : this(
+        deviceId = deviceId,
+        repo = HybridDeviceRepository(
+            demoRepository = repo,
+            liveRepository = repo,
+            settingsStore = settings,
+            scope = ownedScope,
+        ),
+        settingsState = settings.state,
+        preferencesStore = null,
+        ownedScope = ownedScope,
+    )
 
     private data class EqInternalState(
         val selectedTarget: EqEngineTarget = EqEngineTarget.PHONE,
         val phoneGainsDb: List<Float> = List(EqBuiltInPresets.bandsHz.size) { 0f },
-        val phonePresetId: String? = "builtin_flat",
+        val phonePresetId: String? = BUILTIN_FLAT_ID,
         val phoneEqActive: Boolean = false,
         val deviceGainsDb: List<Float> = List(EqBuiltInPresets.bandsHz.size) { 0f },
-        val devicePresetId: String? = "builtin_flat",
+        val devicePresetId: String? = BUILTIN_FLAT_ID,
         val deviceEqActive: Boolean = false,
         val autoHeadroomEnabled: Boolean = true,
         val isBypassed: Boolean = false,
@@ -484,19 +658,51 @@ class EqualizerViewModel(
         val nextCustomCounter: Int = 1,
     )
 
-    private val internal = MutableStateFlow(
-        repo.deviceEqState.value[deviceId]?.let { existing ->
-            EqInternalState(
-                deviceGainsDb = existing.gainsDb,
-                devicePresetId = existing.selectedPresetId,
-                deviceEqActive = existing.isEnabled,
-            )
-        } ?: EqInternalState(),
-    )
+    private var hasUserModifiedPhonePreset = false
+
+    private val internal = MutableStateFlow(createInitialEqState())
+
+    init {
+        val store = preferencesStore
+        if (store != null) {
+            viewModelScope.launch {
+                store.customEqPresets.collect { persistedCustom ->
+                    internal.update { state ->
+                        val updated = state.copy(
+                            customPresets = persistedCustom,
+                            nextCustomCounter = maxOf(state.nextCustomCounter, persistedCustom.size + 1),
+                        )
+                        if (!hasUserModifiedPhonePreset) {
+                            applyPersistedDevicePresetIfAvailable(
+                                state = updated,
+                                persistedPresetId = store.perDevicePresetIds.value[deviceId],
+                            )
+                        } else {
+                            updated
+                        }
+                    }
+                }
+            }
+
+            viewModelScope.launch {
+                store.perDevicePresetIds.collect { perDeviceMap ->
+                    if (!hasUserModifiedPhonePreset) {
+                        val persistedId = perDeviceMap[deviceId]
+                        internal.update { state ->
+                            applyPersistedDevicePresetIfAvailable(
+                                state = state,
+                                persistedPresetId = persistedId,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val uiState: StateFlow<EqualizerUiState> = combine(
         repo.managedDevices,
-        settings.state,
+        settingsState,
         internal,
     ) { devices, appSettings, state ->
         buildEqUiState(devices, appSettings, state)
@@ -505,7 +711,7 @@ class EqualizerViewModel(
         started = SharingStarted.Eagerly,
         initialValue = buildEqUiState(
             devices = repo.managedDevices.value,
-            appSettings = settings.state.value,
+            appSettings = settingsState.value,
             state = internal.value,
         ),
     )
@@ -525,6 +731,7 @@ class EqualizerViewModel(
     }
 
     fun setPhoneEqActive(active: Boolean) {
+        hasUserModifiedPhonePreset = true
         internal.update { it.copy(phoneEqActive = active, errorMessage = null) }
     }
 
@@ -559,6 +766,10 @@ class EqualizerViewModel(
             return
         }
 
+        if (current.selectedTarget == EqEngineTarget.PHONE) {
+            hasUserModifiedPhonePreset = true
+        }
+
         internal.update { state ->
             when (state.selectedTarget) {
                 EqEngineTarget.PHONE -> {
@@ -583,7 +794,9 @@ class EqualizerViewModel(
             }
         }
 
-        if (internal.value.selectedTarget == EqEngineTarget.DEVICE) {
+        if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
+            preferencesStore?.setDevicePresetId(deviceId, null)
+        } else {
             val state = internal.value
             pushDeviceEqToRepo(
                 presetId = null,
@@ -601,7 +814,11 @@ class EqualizerViewModel(
                 return
             }
 
-        val isNonFlat = preset.id != "builtin_flat"
+        val isNonFlat = preset.id != BUILTIN_FLAT_ID
+        if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
+            hasUserModifiedPhonePreset = true
+        }
+
         internal.update { state ->
             when (state.selectedTarget) {
                 EqEngineTarget.PHONE -> state.copy(
@@ -620,7 +837,9 @@ class EqualizerViewModel(
             }
         }
 
-        if (internal.value.selectedTarget == EqEngineTarget.DEVICE) {
+        if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
+            preferencesStore?.setDevicePresetId(deviceId, preset.id)
+        } else {
             val targetPresetId = if (preset.isBuiltIn || uiState.value.supportsDeviceEqCustom) {
                 preset.id
             } else {
@@ -668,6 +887,9 @@ class EqualizerViewModel(
             gainsDb = normalizedGains,
             isBuiltIn = false,
         )
+        if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
+            hasUserModifiedPhonePreset = true
+        }
         internal.update { state ->
             when (state.selectedTarget) {
                 EqEngineTarget.PHONE -> state.copy(
@@ -686,6 +908,10 @@ class EqualizerViewModel(
                     errorMessage = null,
                 )
             }
+        }
+        preferencesStore?.setCustomEqPresets(internal.value.customPresets)
+        if (internal.value.selectedTarget == EqEngineTarget.PHONE) {
+            preferencesStore?.setDevicePresetId(deviceId, created.id)
         }
         return created
     }
@@ -709,6 +935,7 @@ class EqualizerViewModel(
                 errorMessage = null,
             )
         }
+        preferencesStore?.setCustomEqPresets(internal.value.customPresets)
         return true
     }
 
@@ -735,12 +962,17 @@ class EqualizerViewModel(
                 errorMessage = null,
             )
         }
+        preferencesStore?.setCustomEqPresets(internal.value.customPresets)
         return duplicate
     }
 
     fun deleteCustomPreset(presetId: String): Boolean {
         val target = internal.value.customPresets.firstOrNull { it.id == presetId && !it.isBuiltIn }
             ?: return false
+        val clearedPhonePreset = internal.value.phonePresetId == target.id
+        if (clearedPhonePreset) {
+            hasUserModifiedPhonePreset = true
+        }
         internal.update { state ->
             state.copy(
                 customPresets = state.customPresets.filterNot { it.id == target.id },
@@ -749,10 +981,15 @@ class EqualizerViewModel(
                 errorMessage = null,
             )
         }
+        preferencesStore?.setCustomEqPresets(internal.value.customPresets)
+        if (clearedPhonePreset) {
+            preferencesStore?.setDevicePresetId(deviceId, null)
+        }
         return true
     }
 
     fun reorderCustomPresets(fromIndex: Int, toIndex: Int) {
+        var reordered = false
         internal.update { state ->
             val list = state.customPresets.toMutableList()
             if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
@@ -760,7 +997,11 @@ class EqualizerViewModel(
             }
             val item = list.removeAt(fromIndex)
             list.add(toIndex, item)
+            reordered = true
             state.copy(customPresets = list)
+        }
+        if (reordered) {
+            preferencesStore?.setCustomEqPresets(internal.value.customPresets)
         }
     }
 
@@ -799,6 +1040,7 @@ class EqualizerViewModel(
                     errorMessage = null,
                 )
             }
+            preferencesStore?.setCustomEqPresets(internal.value.customPresets)
             normalized
         }.onFailure { error ->
             internal.update {
@@ -809,6 +1051,41 @@ class EqualizerViewModel(
 
     fun dismissError() {
         internal.update { it.copy(errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        ownedScope?.cancel()
+        super.onCleared()
+    }
+
+    private fun createInitialEqState(): EqInternalState {
+        val persistedCustom = preferencesStore?.customEqPresets?.value.orEmpty()
+        val persistedPresetId = preferencesStore?.perDevicePresetIds?.value?.get(deviceId)
+        val existingDeviceEq = repo.deviceEqState.value[deviceId]
+        val base = EqInternalState(
+            deviceGainsDb = existingDeviceEq?.gainsDb ?: List(EqBuiltInPresets.bandsHz.size) { 0f },
+            devicePresetId = existingDeviceEq?.selectedPresetId ?: BUILTIN_FLAT_ID,
+            deviceEqActive = existingDeviceEq?.isEnabled ?: false,
+            customPresets = persistedCustom,
+            nextCustomCounter = persistedCustom.size + 1,
+        )
+        return applyPersistedDevicePresetIfAvailable(base, persistedPresetId)
+    }
+
+    private fun applyPersistedDevicePresetIfAvailable(
+        state: EqInternalState,
+        persistedPresetId: String?,
+    ): EqInternalState {
+        if (persistedPresetId.isNullOrBlank()) return state
+        val preset = (EqBuiltInPresets.all + state.customPresets)
+            .firstOrNull { it.id == persistedPresetId }
+            ?: return state
+        val isNonFlat = preset.id != BUILTIN_FLAT_ID
+        return state.copy(
+            phoneGainsDb = preset.gainsDb,
+            phonePresetId = preset.id,
+            phoneEqActive = isNonFlat,
+        )
     }
 
     private fun pushDeviceEqToRepo(
@@ -911,6 +1188,7 @@ class EqualizerViewModel(
     }
 
     private companion object {
+        const val BUILTIN_FLAT_ID = "builtin_flat"
         val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
     }
 }
@@ -935,22 +1213,58 @@ data class ScanUiState(
     val visibleDevices: List<DiscoveredBluetoothDevice> = emptyList(),
     val radarBlips: List<ScanRadarBlip> = emptyList(),
     val pairingDeviceId: String? = null,
+    val pendingAssociationIntentSender: IntentSender? = null,
     val connectBurstDevice: ManagedDevice? = null,
     val errorMessage: String? = null,
 )
 
 /**
- * State holder for simulated Bluetooth scanning, audio-only filtering, and CDM Connect Burst.
+ * State holder for Bluetooth scanning (Live LE scan or simulated Demo radar),
+ * audio-only filtering, and [CompanionDeviceManager] Connect Burst pairing.
  */
-class ScanViewModel(
-    private val repo: DemoDeviceRepository,
+class ScanViewModel private constructor(
+    private val repo: HybridDeviceRepository,
+    private val settingsState: StateFlow<AppSettingsState>,
+    private val ownedScope: CoroutineScope? = null,
 ) : ViewModel() {
+
+    constructor(
+        repo: HybridDeviceRepository,
+        preferencesStore: SynergyPreferencesStore? = null,
+    ) : this(
+        repo = repo,
+        settingsState = preferencesStore?.state
+            ?: MutableStateFlow(AppSettingsState(demoModeEnabled = false)),
+    )
+
+    constructor(
+        repo: DemoDeviceRepository,
+    ) : this(
+        repo = repo,
+        ownedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    )
+
+    private constructor(
+        repo: DemoDeviceRepository,
+        ownedScope: CoroutineScope,
+    ) : this(
+        repo = HybridDeviceRepository(
+            demoRepository = repo,
+            liveRepository = repo,
+            settingsStore = AppSettingsStore(AppSettingsState(demoModeEnabled = true)),
+            scope = ownedScope,
+        ),
+        settingsState = MutableStateFlow(AppSettingsState(demoModeEnabled = true)),
+        ownedScope = ownedScope,
+    )
 
     private data class ScanInternalState(
         val isScanning: Boolean = false,
         val audioDevicesOnly: Boolean = true,
         val discoveredBlips: List<ScanRadarBlip> = emptyList(),
         val pairingDeviceId: String? = null,
+        val pendingAssociationDeviceId: String? = null,
+        val pendingAssociationIntentSender: IntentSender? = null,
         val connectBurstDevice: ManagedDevice? = null,
         val errorMessage: String? = null,
     )
@@ -958,80 +1272,202 @@ class ScanViewModel(
     private val internal = MutableStateFlow(ScanInternalState())
     private var scanJob: Job? = null
 
+    private val isDemoMode: Boolean
+        get() = settingsState.value.demoModeEnabled
+
     val uiState: StateFlow<ScanUiState> = combine(
         repo.discoveredDevices,
         internal,
-    ) { discovered, state ->
-        buildScanUiState(discovered, state)
+        settingsState,
+    ) { discovered, state, appSettings ->
+        buildScanUiState(discovered, state, appSettings.demoModeEnabled)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = buildScanUiState(repo.discoveredDevices.value, internal.value),
+        initialValue = buildScanUiState(
+            discovered = repo.discoveredDevices.value,
+            state = internal.value,
+            demoModeEnabled = isDemoMode,
+        ),
     )
 
     fun startScan() {
         scanJob?.cancel()
-        internal.update {
-            it.copy(
-                isScanning = true,
-                discoveredBlips = emptyList(),
-                errorMessage = null,
-            )
-        }
+        val audioOnly = internal.value.audioDevicesOnly
 
-        scanJob = viewModelScope.launch {
-            val candidates = repo.discoveredDevices.value
-            candidates.forEachIndexed { index, device ->
-                delay(SCAN_BLIP_DELAY_MS)
-                val angle = ((index * 95) + 30) % 360
-                val rssi = device.rssiDbm ?: -65
-                val distance = ((-rssi - 35f) / 55f).coerceIn(0.22f, 0.9f)
-                val blip = ScanRadarBlip(
-                    device = device,
-                    angleDegrees = angle.toFloat(),
-                    distanceFraction = distance,
-                    discoveredOrder = index + 1,
+        if (isDemoMode) {
+            internal.update {
+                it.copy(
+                    isScanning = true,
+                    discoveredBlips = emptyList(),
+                    errorMessage = null,
                 )
-                internal.update { state ->
-                    state.copy(discoveredBlips = state.discoveredBlips + blip)
+            }
+            scanJob = viewModelScope.launch {
+                val candidates = repo.discoveredDevices.value
+                candidates.forEachIndexed { index, device ->
+                    delay(SCAN_BLIP_DELAY_MS)
+                    val blip = createRadarBlip(index, device)
+                    internal.update { state ->
+                        state.copy(discoveredBlips = state.discoveredBlips + blip)
+                    }
+                }
+                internal.update { it.copy(isScanning = false) }
+            }
+        } else {
+            internal.update {
+                it.copy(
+                    isScanning = true,
+                    errorMessage = null,
+                )
+            }
+            scanJob = viewModelScope.launch {
+                try {
+                    repo.startScan(audioOnly)
+                } finally {
+                    internal.update { it.copy(isScanning = false) }
                 }
             }
-            internal.update { it.copy(isScanning = false) }
         }
     }
 
     fun stopScan() {
         scanJob?.cancel()
         scanJob = null
+        if (!isDemoMode) {
+            repo.stopScan()
+        }
         internal.update { it.copy(isScanning = false) }
     }
 
     fun setAudioDevicesOnly(audioOnly: Boolean) {
+        val changed = internal.value.audioDevicesOnly != audioOnly
         internal.update { it.copy(audioDevicesOnly = audioOnly) }
+        if (changed && !isDemoMode && internal.value.isScanning) {
+            repo.stopScan()
+            startScan()
+        }
     }
 
     fun toggleAudioDevicesOnly() {
-        internal.update { it.copy(audioDevicesOnly = !it.audioDevicesOnly) }
+        setAudioDevicesOnly(!internal.value.audioDevicesOnly)
     }
 
     fun pairWithCompanionDeviceManager(deviceId: String) {
-        internal.update { it.copy(pairingDeviceId = deviceId, errorMessage = null) }
-        viewModelScope.launch {
-            val result = repo.pairDiscoveredDevice(deviceId)
-            result.onSuccess { pairedDevice ->
-                internal.update {
-                    it.copy(
-                        pairingDeviceId = null,
-                        connectBurstDevice = pairedDevice,
-                    )
+        internal.update {
+            it.copy(
+                pairingDeviceId = deviceId,
+                pendingAssociationDeviceId = deviceId,
+                pendingAssociationIntentSender = null,
+                errorMessage = null,
+            )
+        }
+
+        if (isDemoMode) {
+            viewModelScope.launch {
+                val result = repo.pairDiscoveredDevice(deviceId)
+                result.onSuccess { pairedDevice ->
+                    internal.update {
+                        it.copy(
+                            pairingDeviceId = null,
+                            pendingAssociationDeviceId = null,
+                            connectBurstDevice = pairedDevice,
+                        )
+                    }
+                }.onFailure { error ->
+                    internal.update {
+                        it.copy(
+                            pairingDeviceId = null,
+                            pendingAssociationDeviceId = null,
+                            errorMessage = error.message ?: "Failed to pair device.",
+                        )
+                    }
                 }
-            }.onFailure { error ->
-                internal.update {
-                    it.copy(
-                        pairingDeviceId = null,
-                        errorMessage = error.message ?: "Failed to pair device.",
-                    )
+            }
+        } else {
+            viewModelScope.launch {
+                when (val result = repo.requestCompanionAssociation(internal.value.audioDevicesOnly)) {
+                    is PairingLaunchResult.PendingUserConsent -> {
+                        internal.update {
+                            it.copy(
+                                pendingAssociationIntentSender = result.intentSender,
+                                errorMessage = null,
+                            )
+                        }
+                    }
+
+                    is PairingLaunchResult.Associated -> {
+                        repo.onCompanionAssociationCompleted()
+                        val burstDevice = resolveAssociatedManagedDevice(
+                            requestedDeviceId = deviceId,
+                            associatedDeviceId = result.deviceId,
+                        )
+                        internal.update {
+                            it.copy(
+                                pairingDeviceId = null,
+                                pendingAssociationDeviceId = null,
+                                pendingAssociationIntentSender = null,
+                                connectBurstDevice = burstDevice,
+                                errorMessage = null,
+                            )
+                        }
+                    }
+
+                    is PairingLaunchResult.Failed -> {
+                        internal.update {
+                            it.copy(
+                                pairingDeviceId = null,
+                                pendingAssociationDeviceId = null,
+                                pendingAssociationIntentSender = null,
+                                errorMessage = result.reason,
+                            )
+                        }
+                    }
+
+                    PairingLaunchResult.Unsupported -> {
+                        internal.update {
+                            it.copy(
+                                pairingDeviceId = null,
+                                pendingAssociationDeviceId = null,
+                                pendingAssociationIntentSender = null,
+                                errorMessage = "Companion Device pairing is unavailable on this device. Use system Bluetooth settings below.",
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    fun consumePendingAssociationIntent() {
+        internal.update { it.copy(pendingAssociationIntentSender = null) }
+    }
+
+    fun onCompanionPairingResult(success: Boolean) {
+        val requestedId = internal.value.pendingAssociationDeviceId
+        if (success) {
+            repo.onCompanionAssociationCompleted()
+            val burstDevice = resolveAssociatedManagedDevice(
+                requestedDeviceId = requestedId,
+                associatedDeviceId = null,
+            )
+            internal.update {
+                it.copy(
+                    pairingDeviceId = null,
+                    pendingAssociationDeviceId = null,
+                    pendingAssociationIntentSender = null,
+                    connectBurstDevice = burstDevice,
+                    errorMessage = null,
+                )
+            }
+        } else {
+            internal.update {
+                it.copy(
+                    pairingDeviceId = null,
+                    pendingAssociationDeviceId = null,
+                    pendingAssociationIntentSender = null,
+                    errorMessage = "Device pairing was cancelled.",
+                )
             }
         }
     }
@@ -1044,19 +1480,76 @@ class ScanViewModel(
         internal.update { it.copy(errorMessage = null) }
     }
 
+    override fun onCleared() {
+        ownedScope?.cancel()
+        super.onCleared()
+    }
+
+    override fun onCleared() {
+        scanJob?.cancel()
+        if (!isDemoMode) {
+            repo.stopScan()
+        }
+        ownedScope?.cancel()
+        super.onCleared()
+    }
+
+    private fun resolveAssociatedManagedDevice(
+        requestedDeviceId: String?,
+        associatedDeviceId: String?,
+    ): ManagedDevice {
+        val managedMatch = repo.managedDevices.value.firstOrNull {
+            (associatedDeviceId != null && it.id == associatedDeviceId) ||
+                (requestedDeviceId != null && it.id == requestedDeviceId)
+        }
+        if (managedMatch != null) return managedMatch
+
+        val discoveredMatch = repo.discoveredDevices.value.firstOrNull {
+            (associatedDeviceId != null && it.id == associatedDeviceId) ||
+                (requestedDeviceId != null && it.id == requestedDeviceId)
+        }
+        if (discoveredMatch != null) {
+            return ManagedDevice(
+                id = discoveredMatch.id,
+                name = discoveredMatch.name,
+                kind = discoveredMatch.kind,
+                supportStatus = SupportStatus.PLANNED,
+                isConnected = discoveredMatch.isConnected,
+                connectionProfile = ConnectionProfile(
+                    transportType = discoveredMatch.transportType,
+                    isBleConnected = discoveredMatch.transportType != BluetoothTransportType.CLASSIC,
+                ),
+                serviceUuids = discoveredMatch.serviceUuids,
+            )
+        }
+
+        return ManagedDevice(
+            id = associatedDeviceId ?: requestedDeviceId ?: "companion-device",
+            name = "Paired audio device",
+            kind = DeviceKind.EARBUDS,
+            supportStatus = SupportStatus.PLANNED,
+            isConnected = true,
+        )
+    }
+
     private fun buildScanUiState(
         discovered: List<DiscoveredBluetoothDevice>,
         state: ScanInternalState,
+        demoModeEnabled: Boolean,
     ): ScanUiState {
         val visible = if (state.audioDevicesOnly) {
             discovered.filter(::isAudioDevice)
         } else {
             discovered
         }
-        val visibleBlips = if (state.audioDevicesOnly) {
-            state.discoveredBlips.filter { isAudioDevice(it.device) }
+        val visibleBlips = if (demoModeEnabled) {
+            if (state.audioDevicesOnly) {
+                state.discoveredBlips.filter { isAudioDevice(it.device) }
+            } else {
+                state.discoveredBlips
+            }
         } else {
-            state.discoveredBlips
+            visible.mapIndexed { index, device -> createRadarBlip(index, device) }
         }
         return ScanUiState(
             isScanning = state.isScanning,
@@ -1065,8 +1558,24 @@ class ScanViewModel(
             visibleDevices = visible,
             radarBlips = visibleBlips,
             pairingDeviceId = state.pairingDeviceId,
+            pendingAssociationIntentSender = state.pendingAssociationIntentSender,
             connectBurstDevice = state.connectBurstDevice,
             errorMessage = state.errorMessage,
+        )
+    }
+
+    private fun createRadarBlip(
+        index: Int,
+        device: DiscoveredBluetoothDevice,
+    ): ScanRadarBlip {
+        val angle = ((index * 95) + 30) % 360
+        val rssi = device.rssiDbm ?: -65
+        val distance = ((-rssi - 35f) / 55f).coerceIn(0.22f, 0.9f)
+        return ScanRadarBlip(
+            device = device,
+            angleDegrees = angle.toFloat(),
+            distanceFraction = distance,
+            discoveredOrder = index + 1,
         )
     }
 
@@ -1089,13 +1598,85 @@ data class SettingsUiState(
     val tagFilter: String = "",
 )
 
+private interface SettingsStoreAdapter {
+    val state: StateFlow<AppSettingsState>
+    fun setThemeMode(mode: SynergyThemeMode)
+    fun setColorSource(source: SynergyColorSource)
+    fun setHapticsEnabled(enabled: Boolean)
+    fun setReduceMotion(enabled: Boolean)
+    fun setConnectPopupEnabled(enabled: Boolean)
+    fun setOngoingNotificationEnabled(enabled: Boolean)
+    fun setAutoApplyEq(enabled: Boolean)
+    fun setDemoModeEnabled(enabled: Boolean)
+    fun setMicVisualizerOptIn(optIn: Boolean)
+    fun resetDefaults()
+}
+
+private class PreferencesStoreAdapter(
+    private val store: SynergyPreferencesStore,
+) : SettingsStoreAdapter {
+    override val state: StateFlow<AppSettingsState> = store.state
+    override fun setThemeMode(mode: SynergyThemeMode) = store.setThemeMode(mode)
+    override fun setColorSource(source: SynergyColorSource) = store.setColorSource(source)
+    override fun setHapticsEnabled(enabled: Boolean) = store.setHapticsEnabled(enabled)
+    override fun setReduceMotion(enabled: Boolean) = store.setReduceMotion(enabled)
+    override fun setConnectPopupEnabled(enabled: Boolean) = store.setConnectPopupEnabled(enabled)
+    override fun setOngoingNotificationEnabled(enabled: Boolean) =
+        store.setOngoingNotificationEnabled(enabled)
+    override fun setAutoApplyEq(enabled: Boolean) = store.setAutoApplyEq(enabled)
+    override fun setDemoModeEnabled(enabled: Boolean) = store.setDemoModeEnabled(enabled)
+    override fun setMicVisualizerOptIn(optIn: Boolean) = store.setMicVisualizerOptIn(optIn)
+    override fun resetDefaults() = store.resetDefaults()
+}
+
+private class InMemorySettingsStoreAdapter(
+    private val store: AppSettingsStore,
+) : SettingsStoreAdapter {
+    override val state: StateFlow<AppSettingsState> = store.state
+    override fun setThemeMode(mode: SynergyThemeMode) = store.setThemeMode(mode)
+    override fun setColorSource(source: SynergyColorSource) = store.setColorSource(source)
+    override fun setHapticsEnabled(enabled: Boolean) = store.setHapticsEnabled(enabled)
+    override fun setReduceMotion(enabled: Boolean) = store.setReduceMotion(enabled)
+    override fun setConnectPopupEnabled(enabled: Boolean) = store.setConnectPopupEnabled(enabled)
+    override fun setOngoingNotificationEnabled(enabled: Boolean) =
+        store.setOngoingNotificationEnabled(enabled)
+    override fun setAutoApplyEq(enabled: Boolean) = store.setAutoApplyEq(enabled)
+    override fun setDemoModeEnabled(enabled: Boolean) = store.setDemoModeEnabled(enabled)
+    override fun setMicVisualizerOptIn(optIn: Boolean) = store.setMicVisualizerOptIn(optIn)
+    override fun resetDefaults() = store.resetDefaults()
+}
+
 /**
  * State holder for theme/feature preferences and redacted diagnostic log inspection.
  */
-class SettingsViewModel(
-    private val repo: DemoDeviceRepository,
-    private val settingsStore: AppSettingsStore,
+class SettingsViewModel private constructor(
+    private val repo: DeviceRepository,
+    private val settingsStore: SettingsStoreAdapter,
 ) : ViewModel() {
+
+    constructor(
+        repo: HybridDeviceRepository,
+        preferencesStore: SynergyPreferencesStore,
+    ) : this(
+        repo = repo,
+        settingsStore = PreferencesStoreAdapter(preferencesStore),
+    )
+
+    constructor(
+        repo: HybridDeviceRepository,
+        settingsStore: AppSettingsStore,
+    ) : this(
+        repo = repo,
+        settingsStore = InMemorySettingsStoreAdapter(settingsStore),
+    )
+
+    constructor(
+        repo: DemoDeviceRepository,
+        settingsStore: AppSettingsStore,
+    ) : this(
+        repo = repo,
+        settingsStore = InMemorySettingsStoreAdapter(settingsStore),
+    )
 
     private val minLevel = MutableStateFlow(DiagnosticLevel.DEBUG)
     private val tagQuery = MutableStateFlow("")

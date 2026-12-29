@@ -6,6 +6,7 @@ import io.github.aotlover9baseeth.synergy.bluetooth.DeviceRepository
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLogEntry
 import io.github.aotlover9baseeth.synergy.bluetooth.DiscoveredBluetoothDevice
 import io.github.aotlover9baseeth.synergy.bluetooth.ManagedDevice
+import io.github.aotlover9baseeth.synergy.bluetooth.PairingLaunchResult
 import io.github.aotlover9baseeth.synergy.protocol.CommandResult
 import io.github.aotlover9baseeth.synergy.protocol.NoiseMode
 import java.util.Locale
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -195,6 +197,14 @@ class HybridDeviceRepository(
             initialValue = if (isDemoMode) demoRepository.deviceEqState.value else emptyMap(),
         )
 
+    val liveHasConnectPermission: StateFlow<Boolean> =
+        (liveRepository as? LiveBluetoothRepository)?.hasConnectPermission
+            ?: MutableStateFlow(true).asStateFlow()
+
+    val liveIsBluetoothEnabled: StateFlow<Boolean> =
+        (liveRepository as? LiveBluetoothRepository)?.isBluetoothEnabled
+            ?: MutableStateFlow(true).asStateFlow()
+
     fun setHomeScenario(scenario: DemoHomeScenario) {
         demoRepository.setHomeScenario(scenario)
     }
@@ -208,10 +218,13 @@ class HybridDeviceRepository(
     fun maskedMacAddress(deviceId: String): String = if (isDemoMode) {
         demoRepository.maskedMacAddress(deviceId)
     } else {
-        val hash = deviceId.hashCode()
-        val b1 = (hash ushr 8) and 0xFF
-        val b2 = hash and 0xFF
-        String.format(Locale.ROOT, "XX:XX:XX:XX:%02X:%02X", b1, b2)
+        (liveRepository as? LiveBluetoothRepository)?.maskedMacAddress(deviceId)
+            ?: run {
+                val hash = deviceId.hashCode()
+                val b1 = (hash ushr 8) and 0xFF
+                val b2 = hash and 0xFF
+                String.format(Locale.ROOT, "XX:XX:XX:XX:%02X:%02X", b1, b2)
+            }
     }
 
     fun setLocalAlias(deviceId: String, alias: String?) {
@@ -269,6 +282,28 @@ class HybridDeviceRepository(
                 ),
             )
         }
+    }
+
+    suspend fun startScan(audioOnly: Boolean) {
+        if (!isDemoMode) {
+            (liveRepository as? LiveBluetoothRepository)?.startScan(audioOnly)
+        }
+    }
+
+    fun stopScan() {
+        (liveRepository as? LiveBluetoothRepository)?.stopScan()
+    }
+
+    suspend fun requestCompanionAssociation(audioOnly: Boolean): PairingLaunchResult =
+        if (isDemoMode) {
+            PairingLaunchResult.Unsupported
+        } else {
+            (liveRepository as? LiveBluetoothRepository)?.requestCompanionAssociation(audioOnly)
+                ?: PairingLaunchResult.Unsupported
+        }
+
+    fun onCompanionAssociationCompleted() {
+        (liveRepository as? LiveBluetoothRepository)?.onCompanionAssociationCompleted()
     }
 
     override suspend fun refreshDevices() = activeRepository.refreshDevices()

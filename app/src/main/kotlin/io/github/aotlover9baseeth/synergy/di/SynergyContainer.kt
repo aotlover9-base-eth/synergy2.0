@@ -1,9 +1,14 @@
 package io.github.aotlover9baseeth.synergy.di
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import io.github.aotlover9baseeth.synergy.data.AppSettingsStore
+import io.github.aotlover9baseeth.synergy.bluetooth.AndroidBluetoothInventory
+import io.github.aotlover9baseeth.synergy.bluetooth.CompanionPairingManager
 import io.github.aotlover9baseeth.synergy.data.DemoDeviceRepository
+import io.github.aotlover9baseeth.synergy.data.HybridDeviceRepository
+import io.github.aotlover9baseeth.synergy.data.LiveBluetoothRepository
+import io.github.aotlover9baseeth.synergy.data.SynergyPreferencesStore
 import io.github.aotlover9baseeth.synergy.ui.state.DeviceDetailViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.EqualizerViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.HomeViewModel
@@ -11,18 +16,34 @@ import io.github.aotlover9baseeth.synergy.ui.state.ScanViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.SettingsViewModel
 
 /**
- * Hand-written dependency container for `:app` holding shared stores, repositories,
- * and [ViewModelProvider.Factory] builders for screen ViewModels.
+ * Hand-written dependency container for `:app` holding shared stores, Bluetooth inventory,
+ * repositories, and [ViewModelProvider.Factory] builders for screen ViewModels.
  */
 class SynergyContainer(
-    val settingsStore: AppSettingsStore = AppSettingsStore(),
-    val demoRepository: DemoDeviceRepository = DemoDeviceRepository(),
+    context: Context,
 ) {
-    /** Factory creating [HomeViewModel] backed by [demoRepository] and [settingsStore]. */
+    private val appContext = context.applicationContext
+
+    val preferencesStore: SynergyPreferencesStore = SynergyPreferencesStore(appContext)
+    val bluetoothInventory: AndroidBluetoothInventory = AndroidBluetoothInventory(appContext)
+    val companionPairingManager: CompanionPairingManager = CompanionPairingManager(appContext)
+    val demoRepository: DemoDeviceRepository = DemoDeviceRepository()
+    val liveRepository: LiveBluetoothRepository = LiveBluetoothRepository(
+        context = appContext,
+        inventory = bluetoothInventory,
+        pairingManager = companionPairingManager,
+    )
+    val repository: HybridDeviceRepository = HybridDeviceRepository(
+        demoRepository = demoRepository,
+        liveRepository = liveRepository,
+        preferencesStore = preferencesStore,
+    )
+
+    /** Factory creating [HomeViewModel] backed by [repository] and [preferencesStore]. */
     fun homeViewModelFactory(): ViewModelProvider.Factory = singleFactory {
         HomeViewModel(
-            repo = demoRepository,
-            settings = settingsStore,
+            repo = repository,
+            preferencesStore = preferencesStore,
         )
     }
 
@@ -30,8 +51,8 @@ class SynergyContainer(
     fun deviceDetailViewModelFactory(deviceId: String): ViewModelProvider.Factory = singleFactory {
         DeviceDetailViewModel(
             deviceId = deviceId,
-            repo = demoRepository,
-            settings = settingsStore,
+            repo = repository,
+            preferencesStore = preferencesStore,
         )
     }
 
@@ -39,21 +60,24 @@ class SynergyContainer(
     fun equalizerViewModelFactory(deviceId: String): ViewModelProvider.Factory = singleFactory {
         EqualizerViewModel(
             deviceId = deviceId,
-            repo = demoRepository,
-            settings = settingsStore,
+            repo = repository,
+            preferencesStore = preferencesStore,
         )
     }
 
-    /** Factory creating [ScanViewModel] backed by [demoRepository]. */
+    /** Factory creating [ScanViewModel] backed by [repository] and [preferencesStore]. */
     fun scanViewModelFactory(): ViewModelProvider.Factory = singleFactory {
-        ScanViewModel(repo = demoRepository)
+        ScanViewModel(
+            repo = repository,
+            preferencesStore = preferencesStore,
+        )
     }
 
-    /** Factory creating [SettingsViewModel] backed by [demoRepository] and [settingsStore]. */
+    /** Factory creating [SettingsViewModel] backed by [repository] and [preferencesStore]. */
     fun settingsViewModelFactory(): ViewModelProvider.Factory = singleFactory {
         SettingsViewModel(
-            repo = demoRepository,
-            settingsStore = settingsStore,
+            repo = repository,
+            preferencesStore = preferencesStore,
         )
     }
 

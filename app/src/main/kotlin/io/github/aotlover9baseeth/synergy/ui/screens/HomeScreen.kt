@@ -102,6 +102,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestBluetoothPermission: () -> Unit = {},
+    onRequestEnableBluetooth: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hapticsEnabled = SynergyTheme.hapticsEnabled
@@ -178,7 +180,7 @@ fun HomeScreen(
                                     if (uiState.demoModeEnabled) {
                                         onSelectScenario(DemoHomeScenario.NORMAL)
                                     } else {
-                                        onRefresh()
+                                        onRequestBluetoothPermission()
                                     }
                                 },
                             )
@@ -192,14 +194,7 @@ fun HomeScreen(
                                     if (uiState.demoModeEnabled) {
                                         onSelectScenario(DemoHomeScenario.NORMAL)
                                     } else {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                },
-                                            )
-                                        }
-                                        onRefresh()
+                                        onRequestEnableBluetooth()
                                     }
                                 },
                             )

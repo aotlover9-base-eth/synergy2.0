@@ -1,12 +1,17 @@
 package io.github.aotlover9baseeth.synergy.ui.navigation
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
@@ -16,11 +21,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -51,6 +58,7 @@ import io.github.aotlover9baseeth.synergy.ui.state.EqualizerViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.HomeViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.ScanViewModel
 import io.github.aotlover9baseeth.synergy.ui.state.SettingsViewModel
+import kotlinx.coroutines.launch
 
 private object SynergyRoutes {
     const val ARG_DEVICE_ID: String = "deviceId"
@@ -68,7 +76,8 @@ private object SynergyRoutes {
 
 /**
  * Top-level Compose navigation graph wrapped in [SharedTransitionLayout] for hero-card
- * shared-element transitions and hosting the [ConnectPopupCard] overlay.
+ * shared-element transitions and hosting runtime Bluetooth permission / enable launchers
+ * and the [ConnectPopupCard] overlay.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -78,28 +87,81 @@ fun SynergyNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val copiedReportMessage = stringResource(R.string.copied_redacted_report)
     val btSettingsUnavailableMessage = stringResource(R.string.bluetooth_settings_unavailable)
 
-    val currentDevices by container.demoRepository.managedDevices.collectAsStateWithLifecycle()
-    val appSettings by container.settingsStore.state.collectAsStateWithLifecycle()
+    val currentDevices by container.repository.managedDevices.collectAsStateWithLifecycle()
+    val appSettings by container.preferencesStore.state.collectAsStateWithLifecycle()
+    val hasConnectPermission by container.repository.liveHasConnectPermission.collectAsStateWithLifecycle()
+    val isPrefsLoaded by container.preferencesStore.isLoaded.collectAsStateWithLifecycle()
+    val isOnboardingCompleted by container.preferencesStore.onboardingCompleted.collectAsStateWithLifecycle()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
 
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        coroutineScope.launch {
+            container.bluetoothInventory.refresh()
+        }
+    }
+
+    val enableBluetoothLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { _ ->
+        coroutineScope.launch {
+            container.bluetoothInventory.refresh()
+        }
+    }
+
+    val requestBluetoothPermissions: () -> Unit = {
+        bluetoothPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ),
+        )
+    }
+
+    val requestEnableBluetooth: () -> Unit = {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            runCatching {
+                enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            }.onFailure {
+                openSystemBluetoothSettings(context, btSettingsUnavailableMessage)
+            }
+        } else {
+            requestBluetoothPermissions()
+        }
+    }
+
     var connectPopupDevice by remember { mutableStateOf<ManagedDevice?>(null) }
     var connectPopupVisible by remember { mutableStateOf(false) }
+    var lastDemoMode by remember { mutableStateOf(appSettings.demoModeEnabled) }
     var previousConnectedIds by remember {
         mutableStateOf(
-            container.demoRepository.managedDevices.value
+            container.repository.managedDevices.value
                 .filter { it.isConnected }
                 .mapTo(mutableSetOf()) { it.id },
         )
     }
 
-    LaunchedEffect(currentDevices, appSettings.connectPopupEnabled) {
+    LaunchedEffect(currentDevices, appSettings.connectPopupEnabled, appSettings.demoModeEnabled) {
         val currentConnectedIds = currentDevices
             .filter { it.isConnected }
             .mapTo(mutableSetOf()) { it.id }
+
+        if (appSettings.demoModeEnabled != lastDemoMode) {
+            lastDemoMode = appSettings.demoModeEnabled
+            previousConnectedIds = currentConnectedIds
+            return@LaunchedEffect
+        }
+
         val newlyConnectedId = (currentConnectedIds - previousConnectedIds).firstOrNull()
         previousConnectedIds = currentConnectedIds
 
@@ -116,23 +178,45 @@ fun SynergyNavHost(
         }
     }
 
+    LaunchedEffect(isPrefsLoaded, isOnboardingCompleted, currentRoute) {
+        if (isPrefsLoaded && isOnboardingCompleted && currentRoute == SynergyRoutes.ONBOARDING) {
+            navController.navigate(SynergyRoutes.HOME) {
+                popUpTo(SynergyRoutes.ONBOARDING) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val startDestination = remember {
+        if (container.preferencesStore.onboardingCompleted.value) {
+            SynergyRoutes.HOME
+        } else {
+            SynergyRoutes.ONBOARDING
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
-                startDestination = SynergyRoutes.ONBOARDING,
+                startDestination = startDestination,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 composable(route = SynergyRoutes.ONBOARDING) {
                     OnboardingScreen(
+                        isBluetoothGranted = hasConnectPermission,
+                        onRequestBluetoothPermission = requestBluetoothPermissions,
                         onFinish = {
+                            container.preferencesStore.setDemoModeEnabled(false)
+                            container.preferencesStore.setOnboardingCompleted(true)
                             navController.navigate(SynergyRoutes.HOME) {
                                 popUpTo(SynergyRoutes.ONBOARDING) { inclusive = true }
                                 launchSingleTop = true
                             }
                         },
                         onTryDemo = {
-                            container.settingsStore.setDemoModeEnabled(true)
+                            container.preferencesStore.setDemoModeEnabled(true)
+                            container.preferencesStore.setOnboardingCompleted(true)
                             navController.navigate(SynergyRoutes.HOME) {
                                 popUpTo(SynergyRoutes.ONBOARDING) { inclusive = true }
                                 launchSingleTop = true
@@ -171,6 +255,8 @@ fun SynergyNavHost(
                             }
                         },
                         onDismissError = homeViewModel::dismissError,
+                        onRequestBluetoothPermission = requestBluetoothPermissions,
+                        onRequestEnableBluetooth = requestEnableBluetooth,
                     )
                 }
 
@@ -217,7 +303,7 @@ fun SynergyNavHost(
                         },
                         onToggleTouchLock = detailViewModel::setTouchLock,
                         onToggleWearDetection = {
-                            // Wear detection is read-only sensor telemetry in M1 Demo Mode.
+                            // Wear detection is read-only sensor telemetry when not driver-writable.
                         },
                         onRequestFindDevice = detailViewModel::requestFindDevice,
                         onConfirmFindDevice = detailViewModel::confirmFindDevice,
@@ -293,7 +379,7 @@ fun SynergyNavHost(
                         onVirtualizerChange = {},
                         onToggleTestPlayback = equalizerViewModel::toggleTestAudio,
                         onToggleMicVisualizer = {
-                            container.settingsStore.setMicVisualizerOptIn(
+                            container.preferencesStore.setMicVisualizerOptIn(
                                 !appSettings.micVisualizerOptIn,
                             )
                         },
@@ -332,16 +418,22 @@ fun SynergyNavHost(
                         onConnectBurstFinished = {
                             val pairedId = uiState.connectBurstDevice?.id
                             scanViewModel.dismissConnectBurst()
-                            if (pairedId != null) {
+                            if (pairedId != null &&
+                                container.repository.managedDevices.value.any { it.id == pairedId }
+                            ) {
                                 navController.navigate(SynergyRoutes.deviceDetail(pairedId)) {
                                     popUpTo(SynergyRoutes.SCAN) { inclusive = true }
                                     launchSingleTop = true
                                 }
+                            } else {
+                                navController.popBackStack()
                             }
                         },
                         onOpenSystemBluetoothSettings = {
                             openSystemBluetoothSettings(context, btSettingsUnavailableMessage)
                         },
+                        onConsumeAssociationIntent = scanViewModel::consumePendingAssociationIntent,
+                        onAssociationResult = scanViewModel::onCompanionPairingResult,
                     )
                 }
 
@@ -363,9 +455,9 @@ fun SynergyNavHost(
                         onToggleAutoApplyEq = settingsViewModel::setAutoApplyEq,
                         onToggleDemoMode = settingsViewModel::setDemoModeEnabled,
                         onPreviewConnectPopup = {
-                            val previewDevice = container.demoRepository.activeDevice.value
-                                ?: container.demoRepository.managedDevices.value.firstOrNull { it.isConnected }
-                                ?: container.demoRepository.managedDevices.value.firstOrNull()
+                            val previewDevice = container.repository.activeDevice.value
+                                ?: container.repository.managedDevices.value.firstOrNull { it.isConnected }
+                                ?: container.repository.managedDevices.value.firstOrNull()
                             if (previewDevice != null) {
                                 connectPopupDevice = previewDevice
                                 connectPopupVisible = true

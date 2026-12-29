@@ -86,13 +86,14 @@ fun OnboardingScreen(
     onFinish: () -> Unit,
     onTryDemo: () -> Unit,
     modifier: Modifier = Modifier,
+    isBluetoothGranted: Boolean = false,
+    onRequestBluetoothPermission: () -> Unit = {},
 ) {
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGE_COUNT })
     val coroutineScope = rememberCoroutineScope()
     val hapticsEnabled = SynergyTheme.hapticsEnabled
     val haptic = LocalHapticFeedback.current
 
-    var nearbyBluetoothGranted by rememberSaveable { mutableStateOf(false) }
     var notificationsGranted by rememberSaveable { mutableStateOf(false) }
     var overlayGranted by rememberSaveable { mutableStateOf(false) }
 
@@ -218,10 +219,10 @@ fun OnboardingScreen(
                 )
 
                 PERMISSIONS_PAGE_INDEX -> OnboardingPermissionsPage(
-                    nearbyBluetoothGranted = nearbyBluetoothGranted,
+                    nearbyBluetoothGranted = isBluetoothGranted,
                     notificationsGranted = notificationsGranted,
                     overlayGranted = overlayGranted,
-                    onToggleNearbyBluetooth = { nearbyBluetoothGranted = !nearbyBluetoothGranted },
+                    onRequestNearbyBluetooth = onRequestBluetoothPermission,
                     onToggleNotifications = { notificationsGranted = !notificationsGranted },
                     onToggleOverlay = { overlayGranted = !overlayGranted },
                 )
@@ -326,7 +327,7 @@ private fun OnboardingPermissionsPage(
     nearbyBluetoothGranted: Boolean,
     notificationsGranted: Boolean,
     overlayGranted: Boolean,
-    onToggleNearbyBluetooth: () -> Unit,
+    onRequestNearbyBluetooth: () -> Unit,
     onToggleNotifications: () -> Unit,
     onToggleOverlay: () -> Unit,
 ) {
@@ -361,7 +362,7 @@ private fun OnboardingPermissionsPage(
             iconRes = SynergyIcons.Bluetooth,
             isGranted = nearbyBluetoothGranted,
             actionLabel = "Grant Bluetooth permission",
-            onAction = onToggleNearbyBluetooth,
+            onAction = onRequestNearbyBluetooth,
         )
 
         PermissionCard(

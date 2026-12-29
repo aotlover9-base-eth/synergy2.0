@@ -1,26 +1,27 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M1 — Design system and experience:** **CI GREEN (`m1-rc4`)** — awaiting owner look-and-motion review on the release APK before marking M1 verified; ready to proceed into **M2** (`:core:protocol` + real Bluetooth).
+- **M2 — Real Bluetooth and generic support:** Discovery, profiles, classification, `CompanionDeviceManager` pairing, DataStore persistence, and `:core:protocol` codecs + fuzz tests complete; triggering `m2-rc1` CI gate.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
 - [x] **Design Checkpoint:** `docs/DESIGN.md` approved
-- [x] Added M1 Compose dependencies (`graphics-shapes 1.1.0`, `navigation-compose 2.10.2`, `lifecycle 2.11.1`, `kotlinx-serialization-json 1.13.0`) + OFL variable fonts
-- [x] Built `:core:designsystem` (`SynergyTheme`, semantic/dynamic/light/dark/AMOLED palettes, `SynergyMotion` with `MotionScheme.expressive()`, 40 Material Symbols vector drawables, `DeviceIllustration` for 7 kinds, all M3 Expressive components & motion primitives)
-- [x] Built `:core:audio` (`EqModels` with all 16 presets, auto-headroom, band interpolation, JSON import/export) & `:core:bluetooth` (`DeviceRepository`, `ManagedDevice`, `BatteryStatus`)
-- [x] Built `DemoDeviceRepository` (all 6 demo devices & 8 Home scenarios), `AppSettingsStore`, all 5 ViewModels, and unit tests
-- [x] Built all M1 screens (`OnboardingScreen`, `HomeScreen`, `DeviceDetailScreen`, `EqualizerScreen`, `ScanScreen`, `SettingsScreen`, `DiagnosticsScreen`, `ConnectPopupCard`), `SynergyNavHost` (`SharedTransitionLayout`), `SynergyContainer`, and `MainActivity`
-- [x] **M1 Gate (`m1-rc4`) CI green** (Run `52555320424`: `test`, `lintDebug`, R8-minified signed `assembleRelease`, GitHub pre-release `m1-rc4`)
+- [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
+- [x] Added `androidx.datastore:datastore-preferences:1.3.0`, Bluetooth/Companion manifest permissions (`neverForLocation`, no `INTERNET`, no location), and `SynergyCompanionService`
+- [x] Implemented `:core:protocol` Galaxy Buds2 (`GalaxyBudsClient` `b5906c4`) & Redmi Buds 6 (`redmi-buds-bar` `85d5211`) codecs, SAFER+ auth, TLV/SPP parsers, `NOTICE`, `docs/PROTOCOLS.md`, vector tests, and 10,000-iteration fuzz tests
+- [x] Implemented `:core:bluetooth` `AndroidBluetoothInventory`, `DeviceClassifier`, `UuidDirectory`, `MacRedactor`, `GenericDriver`, `CompanionPairingManager`, `SynergyCompanionService`, and tests
+- [x] Implemented `:app` `SynergyPreferencesStore`, `LiveBluetoothRepository`, `HybridDeviceRepository`, runtime permission / `ACTION_REQUEST_ENABLE` / `CompanionDeviceManager` launchers, and tests
 
 ## Next
-- [ ] Owner: test `m1-rc4` `app-release.apk` look & motion across all Demo Mode screens/states
-- [ ] **M2:** Clone protocol references into `.refs/`, implement `:core:protocol` (Galaxy Buds2 + Redmi Buds 6 codecs, CRC16, SAFER+ auth, fuzz tests), `docs/PROTOCOLS.md`, `NOTICE`, real Bluetooth discovery/profiles/classification/`CompanionDeviceManager`, best-effort battery, DataStore persistence
+- [ ] Verify `m2-rc1` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m2-rc1` release APK on `f86d51c1` and verify all owner devices appear accurately
+- [ ] **M3:** RFCOMM transport, command queue, Galaxy Buds2 & Redmi Buds 6 drivers, real noise control & device/phone Equalizer
 
 ## Open Problems & Risks
 - Local `gradle` is not installed; CI runs on `ubuntu-latest` with Gradle `9.9.4`.
-- Hardware `[VERIFY]` items remain pending until M2/M3 device tests.
+- Active A2DP codec stays `"Not available"` on standard third-party apps because `BluetoothA2dp.getCodecStatus()` requires `BLUETOOTH_PRIVILEGED`.
+- Hardware `[VERIFY]` items (Redmi Buds 6 RFCOMM/handshake/EQ, Galaxy Buds2 RFCOMM) will be tested on hardware in M3.
 
 ## Hardware Test Results
 - **M0 (`m0-rc2` on `f86d51c1`):** Installed signed release APK and opened blank Material 3 launcher cleanly.
-- **M1 (`m1-rc4`):** CI green (`52555320424`); awaiting owner look-and-motion verification on device.
+- **M1 (`m1-rc4` on `f86d51c1`):** Installed signed release APK and launched cleanly; look-and-motion checklist pending owner feedback.

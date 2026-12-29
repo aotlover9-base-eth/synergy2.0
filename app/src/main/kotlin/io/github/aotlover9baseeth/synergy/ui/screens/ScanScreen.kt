@@ -1,6 +1,10 @@
 package io.github.aotlover9baseeth.synergy.ui.screens
 
+import android.app.Activity
 import android.content.res.Configuration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,9 +39,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -79,7 +85,31 @@ fun ScanScreen(
     onConnectBurstFinished: () -> Unit,
     onOpenSystemBluetoothSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onConsumeAssociationIntent: () -> Unit = {},
+    onAssociationResult: (Boolean) -> Unit = {},
 ) {
+    if (!LocalInspectionMode.current) {
+        val associationLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartIntentSenderForResult(),
+        ) { result ->
+            onAssociationResult(result.resultCode == Activity.RESULT_OK)
+        }
+
+        val pendingIntentSender = uiState.pendingAssociationIntentSender
+        LaunchedEffect(pendingIntentSender) {
+            if (pendingIntentSender != null) {
+                onConsumeAssociationIntent()
+                runCatching {
+                    associationLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntentSender).build(),
+                    )
+                }.onFailure {
+                    onAssociationResult(false)
+                }
+            }
+        }
+    }
+
     val radarBlips = remember(uiState.radarBlips) {
         uiState.radarBlips.map { blip ->
             RadarBlip(

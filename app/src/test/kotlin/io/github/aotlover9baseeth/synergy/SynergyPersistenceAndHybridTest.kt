@@ -12,6 +12,7 @@ import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLevel
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLogEntry
 import io.github.aotlover9baseeth.synergy.bluetooth.DiscoveredBluetoothDevice
 import io.github.aotlover9baseeth.synergy.bluetooth.ManagedDevice
+import io.github.aotlover9baseeth.synergy.bluetooth.PairingLaunchResult
 import io.github.aotlover9baseeth.synergy.data.AppSettingsState
 import io.github.aotlover9baseeth.synergy.data.AppSettingsStore
 import io.github.aotlover9baseeth.synergy.data.DemoDeviceRepository
@@ -341,6 +342,56 @@ class SynergyPersistenceAndHybridTest {
         assertEquals(mapOf("live-buds-1" to DeviceKind.NECKBAND), persisted.kindOverrides)
 
         verifyScope.coroutineContext.job.cancelAndJoin()
+    }
+
+    @Test
+    fun hybridRepository_scanAndCompanionPassthroughsAreSafeInJvmTests() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val settingsStore = AppSettingsStore(AppSettingsState(demoModeEnabled = false))
+        val demoRepo = DemoDeviceRepository()
+        val liveRepo = FakeLiveDeviceRepository()
+        val repoScope = CoroutineScope(SupervisorJob() + dispatcher)
+
+        val hybrid = HybridDeviceRepository(
+            demoRepository = demoRepo,
+            liveRepository = liveRepo,
+            settingsStore = settingsStore,
+            scope = repoScope,
+        )
+        advanceUntilIdle()
+
+        // Default fallback flows when liveRepository is not LiveBluetoothRepository
+        assertTrue(hybrid.liveHasConnectPermission.value)
+        assertTrue(hybrid.liveIsBluetoothEnabled.value)
+
+        // Live Mode passthroughs complete safely without crashing when liveRepository is a fake
+        hybrid.startScan(audioOnly = true)
+        hybrid.startScan(audioOnly = false)
+        hybrid.stopScan()
+        assertEquals(
+            PairingLaunchResult.Unsupported,
+            hybrid.requestCompanionAssociation(audioOnly = true),
+        )
+        hybrid.onCompanionAssociationCompleted()
+        assertTrue(hybrid.maskedMacAddress("live-buds-1").startsWith("XX:XX:XX:XX:"))
+
+        // Demo Mode passthroughs also complete safely and return Unsupported for CDM
+        settingsStore.setDemoModeEnabled(true)
+        advanceUntilIdle()
+
+        hybrid.startScan(audioOnly = true)
+        hybrid.stopScan()
+        assertEquals(
+            PairingLaunchResult.Unsupported,
+            hybrid.requestCompanionAssociation(audioOnly = false),
+        )
+        hybrid.onCompanionAssociationCompleted()
+        assertEquals(
+            demoRepo.maskedMacAddress(DemoDeviceRepository.REDMI_BUDS_6_ID),
+            hybrid.maskedMacAddress(DemoDeviceRepository.REDMI_BUDS_6_ID),
+        )
+
+        repoScope.coroutineContext.job.cancelAndJoin()
     }
 
     private class FakeLiveDeviceRepository : DeviceRepository {
