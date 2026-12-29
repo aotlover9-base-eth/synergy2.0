@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`1.0.0-rc1`):** Built foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect Pop-up overlay/fallback, Auto-EQ coordinator, Baseline Profile, R8 rules, `README.md`, `CHANGELOG.md`, and `M4SystemExtrasTest`; triggering `m4-rc1` CI gate.
+- **M4 — Extras, polish, and release (`m4-rc1`):** **CI GREEN (`52575701237`)** — signed release APK published; awaiting owner hardware verification on physical devices before tagging `v1.0.0`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -9,11 +9,11 @@
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Gate (`m3-rc5`)** CI green (`run 52573515338`) — GitHub pre-release APK published
-- [x] **M4 Implementation:** `SynergyApplication`, `SynergyConnectionService`, `SynergyQuickSettingsTileService`, `SynergyGlanceWidget` (`1.1.1`), `ConnectPopupOverlayManager`, `AutoEqCoordinator`, `BackgroundExtrasCoordinator`, `baseline-prof.txt` + `profileinstaller:1.4.1`, R8 keep rules, `README.md`, `CHANGELOG.md`, and `M4SystemExtrasTest`
+- [x] **M4 Gate (`m4-rc1`)** CI green (`run 52575701237`) — signed pre-release APK published (`SynergyApplication`, `SynergyConnectionService`, `SynergyQuickSettingsTileService`, `SynergyGlanceWidget`, `ConnectPopupOverlayManager`, `AutoEqCoordinator`, Baseline Profile, R8 rules, `README.md`, `CHANGELOG.md`, `M4SystemExtrasTest`)
 
 ## Next
-- [ ] Verify `m4-rc1` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
-- [ ] Deliver full hardware checklist to owner for Buds2, Redmi Buds 6, speaker, tile, widget, notification, pop-up, and 10-minute background test before tagging `v1.0.0`
+- [ ] Install `m4-rc1` APK on phone and run full §18.3 hardware verification checklist (Galaxy Buds2, Redmi Buds 6, Bluetooth speaker, tile, widget, ongoing notification, pop-up, 10-minute screen-off check)
+- [ ] Fix any hardware findings (if any) via Diagnostics logs, then set final `1.0.0` versionName and tag `v1.0.0`
 - [ ] **M4 — Extras, polish, release:** Foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect pop-up, auto-EQ on connect, baseline profile, R8 rules, `README.md`, `CHANGELOG.md` -> `v1.0.0`
 
 ## Open Problems & Risks
