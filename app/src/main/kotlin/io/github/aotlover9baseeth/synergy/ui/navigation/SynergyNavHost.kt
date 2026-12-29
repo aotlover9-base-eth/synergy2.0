@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -77,6 +78,8 @@ fun SynergyNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val copiedReportMessage = stringResource(R.string.copied_redacted_report)
+    val btSettingsUnavailableMessage = stringResource(R.string.bluetooth_settings_unavailable)
 
     val currentDevices by container.demoRepository.managedDevices.collectAsStateWithLifecycle()
     val appSettings by container.settingsStore.state.collectAsStateWithLifecycle()
@@ -243,7 +246,7 @@ fun SynergyNavHost(
                                 runCatching {
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.copied_redacted_report),
+                                        copiedReportMessage,
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }
@@ -337,7 +340,7 @@ fun SynergyNavHost(
                             }
                         },
                         onOpenSystemBluetoothSettings = {
-                            openSystemBluetoothSettings(context)
+                            openSystemBluetoothSettings(context, btSettingsUnavailableMessage)
                         },
                     )
                 }
@@ -489,7 +492,10 @@ private fun copyPlainTextToClipboard(
     true
 }.getOrDefault(false)
 
-private fun openSystemBluetoothSettings(context: Context) {
+private fun openSystemBluetoothSettings(
+    context: Context,
+    unavailableMessage: String,
+) {
     val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
@@ -499,7 +505,7 @@ private fun openSystemBluetoothSettings(context: Context) {
         runCatching {
             Toast.makeText(
                 context,
-                context.getString(R.string.bluetooth_settings_unavailable),
+                unavailableMessage,
                 Toast.LENGTH_SHORT,
             ).show()
         }
