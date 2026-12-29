@@ -143,7 +143,7 @@ fun DeviceIllustration(
     }
 
     val scratch = remember { IllustrationCanvasScratch() }
-    val backdropShape = remember { cookieBackdropShape() }
+    val backdropShape = cookieBackdropShape()
 
     val backdropBaseColor = if (isConnected) {
         colorScheme.surfaceContainerHigh
