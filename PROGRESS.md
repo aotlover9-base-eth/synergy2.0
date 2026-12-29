@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M2 — Real Bluetooth and generic support:** Fixed all `m2-rc1` CI failures (duplicate `onCleared`, `:core:bluetooth` lint API/permission guards, `GalaxyProtocolTest` false-SOM fixture length) and queued `m2-rc2`.
+- **M2 — Real Bluetooth and generic support:** Fixed the single remaining `StandardTestDispatcher` `advanceUntilIdle()` test race from `m2-rc2` (`52561198223`, where `lintDebug` and `assembleRelease` already passed) and queued `m2-rc3`.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -14,8 +14,8 @@
 - [x] Resolved all `m2-rc1` (`52560192892`) compile/test/lint failures for `m2-rc2`
 
 ## Next
-- [ ] Verify `m2-rc2` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
-- [ ] Install `m2-rc2` release APK on `f86d51c1` and verify all owner devices appear accurately
+- [ ] Verify `m2-rc3` CI (`test`, `lintDebug`, `assembleRelease`, GitHub pre-release)
+- [ ] Install `m2-rc3` release APK on `f86d51c1` and verify all owner devices appear accurately
 - [ ] **M3:** RFCOMM transport, command queue, Galaxy Buds2 & Redmi Buds 6 drivers, real noise control & device/phone Equalizer
 
 ## Open Problems & Risks

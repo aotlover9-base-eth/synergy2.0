@@ -294,6 +294,7 @@ class SynergyPersistenceAndHybridTest {
         assertEquals(DemoHomeScenario.NORMAL, hybrid.homeScenario.value)
 
         hybrid.clearDiagnosticLogs()
+        advanceUntilIdle()
         assertTrue(hybrid.diagnosticLogs.value.isEmpty())
         assertTrue(demoRepo.diagnosticLogs.value.isNotEmpty())
 
