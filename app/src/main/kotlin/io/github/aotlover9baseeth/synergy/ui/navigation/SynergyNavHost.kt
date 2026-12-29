@@ -12,8 +12,14 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -41,7 +48,9 @@ import io.github.aotlover9baseeth.synergy.bluetooth.DeviceKind
 import io.github.aotlover9baseeth.synergy.bluetooth.DiagnosticLevel
 import io.github.aotlover9baseeth.synergy.bluetooth.ManagedDevice
 import io.github.aotlover9baseeth.synergy.designsystem.illustrations.DeviceIllustrationKind
+import io.github.aotlover9baseeth.synergy.designsystem.theme.SynergyMotion
 import io.github.aotlover9baseeth.synergy.di.SynergyContainer
+import kotlin.math.roundToInt
 import io.github.aotlover9baseeth.synergy.protocol.Capability
 import io.github.aotlover9baseeth.synergy.protocol.NoiseMode
 import io.github.aotlover9baseeth.synergy.ui.screens.ConnectPopupCard
@@ -201,12 +210,65 @@ fun SynergyNavHost(
         }
     }
 
+    val reducedMotion = SynergyMotion.isReducedMotion()
+    val effectsFastFloat = SynergyMotion.effectsFast<Float>()
+    val spatialDefaultOffset = SynergyMotion.spatialDefault<IntOffset>()
+
     Box(modifier = modifier.fillMaxSize()) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    when {
+                        reducedMotion -> EnterTransition.None
+                        targetState.destination.route == SynergyRoutes.DEVICE_DETAIL ->
+                            fadeIn(animationSpec = effectsFastFloat)
+                        else ->
+                            fadeIn(animationSpec = effectsFastFloat) +
+                                slideInHorizontally(animationSpec = spatialDefaultOffset) { fullWidth ->
+                                    (fullWidth * 0.08f).roundToInt()
+                                }
+                    }
+                },
+                exitTransition = {
+                    when {
+                        reducedMotion -> ExitTransition.None
+                        targetState.destination.route == SynergyRoutes.DEVICE_DETAIL ||
+                            initialState.destination.route == SynergyRoutes.DEVICE_DETAIL ->
+                            fadeOut(animationSpec = effectsFastFloat)
+                        else ->
+                            fadeOut(animationSpec = effectsFastFloat) +
+                                slideOutHorizontally(animationSpec = spatialDefaultOffset) { fullWidth ->
+                                    -(fullWidth * 0.04f).roundToInt()
+                                }
+                    }
+                },
+                popEnterTransition = {
+                    when {
+                        reducedMotion -> EnterTransition.None
+                        initialState.destination.route == SynergyRoutes.DEVICE_DETAIL ->
+                            fadeIn(animationSpec = effectsFastFloat)
+                        else ->
+                            fadeIn(animationSpec = effectsFastFloat) +
+                                slideInHorizontally(animationSpec = spatialDefaultOffset) { fullWidth ->
+                                    -(fullWidth * 0.04f).roundToInt()
+                                }
+                    }
+                },
+                popExitTransition = {
+                    when {
+                        reducedMotion -> ExitTransition.None
+                        initialState.destination.route == SynergyRoutes.DEVICE_DETAIL ->
+                            fadeOut(animationSpec = effectsFastFloat)
+                        else ->
+                            fadeOut(animationSpec = effectsFastFloat) +
+                                slideOutHorizontally(animationSpec = spatialDefaultOffset) { fullWidth ->
+                                    (fullWidth * 0.08f).roundToInt()
+                                }
+                    }
+                },
             ) {
                 composable(route = SynergyRoutes.ONBOARDING) {
                     OnboardingScreen(

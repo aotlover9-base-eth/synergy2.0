@@ -46,7 +46,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -904,13 +908,15 @@ private fun StaggeredDeviceRowEntrance(
     content: @Composable () -> Unit,
 ) {
     val reducedMotion = SynergyMotion.isReducedMotion()
-    val progress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    var hasPlayedEntrance by rememberSaveable { mutableStateOf(false) }
+    val skipInitialEntrance = reducedMotion || hasPlayedEntrance
+    val progress = remember { Animatable(if (skipInitialEntrance) 1f else 0f) }
     val entranceSpec = SynergyMotion.spatialDefault<Float>()
     val density = LocalDensity.current
     val slideOffsetPx = with(density) { SynergyTheme.spacing.md.toPx() }
 
-    LaunchedEffect(reducedMotion) {
-        if (reducedMotion) {
+    LaunchedEffect(skipInitialEntrance) {
+        if (skipInitialEntrance) {
             progress.snapTo(1f)
         } else {
             val stepDelayMs = (SynergyMotion.CONNECT_BURST_DURATION_MS / 8L) * index.coerceAtMost(6)
@@ -918,6 +924,7 @@ private fun StaggeredDeviceRowEntrance(
                 delay(stepDelayMs)
             }
             progress.animateTo(targetValue = 1f, animationSpec = entranceSpec)
+            hasPlayedEntrance = true
         }
     }
 

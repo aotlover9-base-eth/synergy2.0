@@ -17,6 +17,7 @@ import io.github.aotlover9baseeth.synergy.designsystem.theme.SynergyThemeMode
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -363,9 +364,11 @@ class SynergyPreferencesStore(
                         setSnapshotInMemory(decodeSnapshot(committed))
                     }
                 }
-            } catch (throwable: Throwable) {
+            } catch (cancelled: CancellationException) {
                 pendingMutations.decrementAndGet()
-                throw throwable
+                throw cancelled
+            } catch (_: Throwable) {
+                pendingMutations.decrementAndGet()
             }
         }
     }

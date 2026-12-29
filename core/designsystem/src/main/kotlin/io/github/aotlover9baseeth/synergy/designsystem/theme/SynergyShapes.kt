@@ -6,14 +6,17 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 object SynergyRadii {
+    val zero: Dp = 0.dp
     val sm: Dp = 12.dp
     val segmentSelected: Dp = 20.dp
     val cardLg: Dp = 28.dp
+    val pillAnimated: Dp = 28.dp
     val cardXl: Dp = 32.dp
     val hero: Dp = 36.dp
     val pill: Dp = 9999.dp
@@ -29,8 +32,8 @@ val SynergyShapes: Shapes = Shapes(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun cookieBackdropShape(): Shape = MaterialShapes.Cookie12Sided.toShape()
+fun cookieBackdropShape(): Shape = remember { MaterialShapes.Cookie12Sided.toShape() }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun sunnyBurstShape(): Shape = MaterialShapes.Sunny.toShape()
+fun sunnyBurstShape(): Shape = remember { MaterialShapes.Sunny.toShape() }

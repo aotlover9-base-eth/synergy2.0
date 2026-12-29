@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -95,23 +96,23 @@ fun DeviceIllustration(
         null -> colorScheme.outlineVariant
     }
 
-    val auraColor by animateColorAsState(
+    val auraColorState = animateColorAsState(
         targetValue = targetAuraColor,
         animationSpec = SynergyMotion.effectsFast(),
         label = "DeviceIllustrationAuraColor",
     )
 
-    val animatedLidOpen by animateFloatAsState(
+    val animatedLidOpenState = animateFloatAsState(
         targetValue = lidOpenFraction.coerceIn(0f, 1f),
         animationSpec = SynergyMotion.spatialDefault(),
         label = "DeviceIllustrationLidOpen",
     )
-    val animatedBudLift by animateFloatAsState(
+    val animatedBudLiftState = animateFloatAsState(
         targetValue = budLiftFraction.coerceIn(0f, 1f),
         animationSpec = SynergyMotion.spatialDefault(),
         label = "DeviceIllustrationBudLift",
     )
-    val animatedAssembly by animateFloatAsState(
+    val animatedAssemblyState = animateFloatAsState(
         targetValue = if (isAssembling) 1f else 0f,
         animationSpec = SynergyMotion.spatialDefault(),
         label = "DeviceIllustrationAssembly",
@@ -150,16 +151,11 @@ fun DeviceIllustration(
     } else {
         colorScheme.surfaceContainer
     }
-    val backdropTint = if (isConnected) {
-        auraColor.copy(alpha = 0.10f)
-    } else {
-        Color.Transparent
-    }
 
     val primaryInk = if (isConnected) colorScheme.onSurface else colorScheme.onSurfaceVariant
     val bodyFill = if (isConnected) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest
     val bodySecondaryFill = if (isConnected) colorScheme.surfaceContainerLowest else colorScheme.surfaceContainerLow
-    val accentFill = if (isConnected) auraColor else colorScheme.outline
+    val disconnectedAccent = colorScheme.outline
     val recessColor = colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
 
     Box(
@@ -169,7 +165,7 @@ fun DeviceIllustration(
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawSemanticAura(
                 mode = effectiveMode,
-                auraColor = auraColor,
+                auraColor = auraColorState.value,
                 pulseProgress = pulseAnimatable.value,
                 isAnimating = shouldAnimateAura,
                 scratch = scratch,
@@ -181,10 +177,19 @@ fun DeviceIllustration(
                 .fillMaxSize(0.76f)
                 .clip(backdropShape)
                 .background(backdropBaseColor)
-                .background(backdropTint),
+                .drawBehind {
+                    if (isConnected) {
+                        drawRect(color = auraColorState.value.copy(alpha = 0.10f))
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize(0.78f)) {
+                val accentFill = if (isConnected) auraColorState.value else disconnectedAccent
+                val animatedLidOpen = animatedLidOpenState.value
+                val animatedBudLift = animatedBudLiftState.value
+                val animatedAssembly = animatedAssemblyState.value
+
                 when (kind) {
                     DeviceIllustrationKind.EARBUDS -> drawEarbuds(
                         lidOpen = animatedLidOpen,

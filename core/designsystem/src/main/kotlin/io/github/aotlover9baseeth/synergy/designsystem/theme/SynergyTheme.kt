@@ -11,6 +11,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -34,39 +35,45 @@ fun SynergyTheme(
     val useDynamic = colorSource == SynergyColorSource.DYNAMIC &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val baseScheme: ColorScheme = when {
-        useDynamic && isDark -> dynamicDarkColorScheme(context)
-        useDynamic && !isDark -> dynamicLightColorScheme(context)
-        isDark -> SynergyDarkColorScheme
-        else -> SynergyLightColorScheme
+    val colorScheme: ColorScheme = remember(context, isDark, themeMode, useDynamic) {
+        val baseScheme: ColorScheme = when {
+            useDynamic && isDark -> dynamicDarkColorScheme(context)
+            useDynamic && !isDark -> dynamicLightColorScheme(context)
+            isDark -> SynergyDarkColorScheme
+            else -> SynergyLightColorScheme
+        }
+
+        if (themeMode == SynergyThemeMode.AMOLED) {
+            baseScheme.copy(
+                background = Color.Black,
+                surface = Color.Black,
+                surfaceDim = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0A090F),
+                surfaceContainer = Color(0xFF111016),
+                surfaceContainerHigh = Color(0xFF1A1822),
+                surfaceContainerHighest = Color(0xFF26232F),
+            )
+        } else {
+            baseScheme
+        }
     }
 
-    val colorScheme = if (themeMode == SynergyThemeMode.AMOLED) {
-        baseScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceDim = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0A090F),
-            surfaceContainer = Color(0xFF111016),
-            surfaceContainerHigh = Color(0xFF1A1822),
-            surfaceContainerHighest = Color(0xFF26232F),
+    val semanticColors = remember(colorScheme, isDark, colorSource) {
+        semanticColorsFor(
+            colorScheme = colorScheme,
+            isDark = isDark,
+            colorSource = colorSource,
         )
-    } else {
-        baseScheme
     }
 
-    val semanticColors = semanticColorsFor(
-        colorScheme = colorScheme,
-        isDark = isDark,
-        colorSource = colorSource,
-    )
+    val expressiveMotionScheme = remember { MotionScheme.expressive() }
 
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         shapes = SynergyShapes,
         typography = SynergyTypography,
-        motionScheme = MotionScheme.expressive(),
+        motionScheme = expressiveMotionScheme,
     ) {
         CompositionLocalProvider(
             LocalSynergySemanticColors provides semanticColors,

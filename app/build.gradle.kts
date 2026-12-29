@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.aotlover9baseeth.synergy"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.0-rc1"
+        versionCode = 3
+        versionName = "1.0.0-rc2"
     }
 
     signingConfigs {

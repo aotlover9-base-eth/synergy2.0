@@ -4,12 +4,14 @@ import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -360,6 +362,11 @@ private fun DeviceDetailTopBar(
     onBack: () -> Unit,
     onEditAlias: () -> Unit,
 ) {
+    val sharedBoundsSpec = SynergyMotion.spatialDefault<Rect>()
+    val sharedBoundsTransform = remember(sharedBoundsSpec) {
+        BoundsTransform { _, _ -> sharedBoundsSpec }
+    }
+
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(
             modifier = Modifier
@@ -399,9 +406,10 @@ private fun DeviceDetailTopBar(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.sharedElement(
-                            rememberSharedContentState(key = "device_title_$deviceId"),
-                            animatedVisibilityScope,
+                        modifier = Modifier.sharedBounds(
+                            sharedContentState = rememberSharedContentState(key = "device_title_$deviceId"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = sharedBoundsTransform,
                         ),
                     )
                 }
@@ -492,19 +500,25 @@ private fun HeroIllustrationCard(
     } else {
         MaterialTheme.colorScheme.outlineVariant
     }
-    val animatedGlowColor by animateColorAsState(
+    val glowColorState = animateColorAsState(
         targetValue = auraColorTarget,
         animationSpec = SynergyMotion.effectsDefault(),
         label = "detail_hero_glow",
     )
+    val glowBrushCache = remember { DetailGlowBrushCache() }
+    val sharedBoundsSpec = SynergyMotion.spatialDefault<Rect>()
+    val sharedBoundsTransform = remember(sharedBoundsSpec) {
+        BoundsTransform { _, _ -> sharedBoundsSpec }
+    }
 
     with(sharedTransitionScope) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .sharedBounds(
-                    rememberSharedContentState(key = "device_card_${device.id}"),
-                    animatedVisibilityScope,
+                    sharedContentState = rememberSharedContentState(key = "device_card_${device.id}"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = sharedBoundsTransform,
                 ),
             shape = RoundedCornerShape(SynergyTheme.radii.cardXl),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -514,12 +528,8 @@ private fun HeroIllustrationCard(
                     .fillMaxWidth()
                     .drawBehind {
                         drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    animatedGlowColor.copy(alpha = 0.16f),
-                                    animatedGlowColor.copy(alpha = 0.03f),
-                                    Color.Transparent,
-                                ),
+                            brush = glowBrushCache.getOrCreate(
+                                color = glowColorState.value,
                                 radius = size.maxDimension * 0.65f,
                             ),
                         )
@@ -535,8 +545,9 @@ private fun HeroIllustrationCard(
                     modifier = Modifier
                         .size(SynergyTheme.spacing.xl * 5)
                         .sharedElement(
-                            rememberSharedContentState(key = "device_art_${device.id}"),
-                            animatedVisibilityScope,
+                            sharedContentState = rememberSharedContentState(key = "device_art_${device.id}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = sharedBoundsTransform,
                         ),
                 )
 
@@ -552,6 +563,32 @@ private fun HeroIllustrationCard(
                 )
             }
         }
+    }
+}
+
+private class DetailGlowBrushCache {
+    private var lastColor: Color = Color.Unspecified
+    private var lastRadius: Float = -1f
+    private var cachedBrush: Brush? = null
+
+    fun getOrCreate(color: Color, radius: Float): Brush {
+        val safeRadius = radius.coerceAtLeast(1f)
+        val existing = cachedBrush
+        if (existing != null && lastColor == color && lastRadius == safeRadius) {
+            return existing
+        }
+        val created = Brush.radialGradient(
+            colors = listOf(
+                color.copy(alpha = 0.16f),
+                color.copy(alpha = 0.03f),
+                Color.Transparent,
+            ),
+            radius = safeRadius,
+        )
+        lastColor = color
+        lastRadius = safeRadius
+        cachedBrush = created
+        return created
     }
 }
 

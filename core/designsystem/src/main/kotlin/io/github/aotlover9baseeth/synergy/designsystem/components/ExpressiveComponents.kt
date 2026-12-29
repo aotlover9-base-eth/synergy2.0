@@ -251,11 +251,16 @@ fun EqCurveEditor(
         label = "eqWaveActivity",
     )
 
-    val curveColor by animateColorAsState(
+    val curveColorState = animateColorAsState(
         targetValue = if (bypassed) colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else colorScheme.primary,
         animationSpec = SynergyMotion.effectsFast(),
         label = "eqCurveColor",
     )
+    val curveFillColor = if (bypassed) {
+        colorScheme.onSurfaceVariant.copy(alpha = 0.10f)
+    } else {
+        colorScheme.primary.copy(alpha = 0.24f)
+    }
     val wavePrimaryColor = if (bypassed) colorScheme.outlineVariant else colorScheme.primary
     val waveSecondaryColor = if (bypassed) colorScheme.outlineVariant else colorScheme.secondary
     val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -396,8 +401,8 @@ fun EqCurveEditor(
                     )
                     val curveFillBrush = Brush.verticalGradient(
                         colors = listOf(
-                            curveColor.copy(alpha = 0.24f),
-                            curveColor.copy(alpha = 0.02f),
+                            curveFillColor,
+                            curveFillColor.copy(alpha = 0.02f),
                         ),
                         startY = plotTop,
                         endY = plotBottom,
@@ -552,6 +557,7 @@ fun EqCurveEditor(
                             eqFillPath.lineTo(pointX[0], zeroY)
                             eqFillPath.close()
 
+                            val curveColor = curveColorState.value
                             drawPath(path = eqFillPath, brush = curveFillBrush)
                             drawPath(
                                 path = eqCurvePath,
@@ -668,7 +674,7 @@ fun PresetChips(
                 label = "presetBorder_$preset",
             )
 
-            val shape = RoundedCornerShape(cornerRadius)
+            val shape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
             Row(
                 modifier = Modifier
                     .defaultMinSize(minHeight = SynergySpacing.minTouchTarget)

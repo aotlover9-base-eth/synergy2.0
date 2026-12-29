@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -17,20 +18,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
@@ -78,6 +75,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -93,7 +93,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.audio.EqPreset
 import io.github.aotlover9baseeth.synergy.designsystem.components.EqCurveEditor
@@ -548,81 +547,83 @@ private fun EngineTargetSection(
             shape = RoundedCornerShape(SynergyTheme.radii.pill),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            BoxWithConstraints(
+            val thumbIndexState = animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = SynergyMotion.spatialFast(),
+                label = "eq_target_thumb_index",
+            )
+            val thumbCornerState = animateDpAsState(
+                targetValue = if (selectedTarget == EqEngineTarget.DEVICE) {
+                    SynergyTheme.radii.segmentSelected
+                } else {
+                    SynergyTheme.radii.pillAnimated
+                },
+                animationSpec = SynergyMotion.spatialFast(),
+                label = "eq_target_thumb_corner",
+            )
+            val thumbColorState = animateColorAsState(
+                targetValue = MaterialTheme.colorScheme.primaryContainer,
+                animationSpec = SynergyMotion.effectsFast(),
+                label = "eq_target_thumb_color",
+            )
+            val segmentClipShape = remember(SynergyTheme.radii.segmentSelected) {
+                RoundedCornerShape(SynergyTheme.radii.segmentSelected)
+            }
+            val zeroRadius = SynergyTheme.radii.zero
+
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(SynergyTheme.spacing.xxs),
-            ) {
-                val slotWidth = maxWidth / targets.size
-                val thumbOffsetX by animateDpAsState(
-                    targetValue = slotWidth * selectedIndex,
-                    animationSpec = SynergyMotion.spatialFast(),
-                    label = "eq_target_thumb_offset",
-                )
-                val thumbCorner by animateDpAsState(
-                    targetValue = if (selectedTarget == EqEngineTarget.DEVICE) {
-                        SynergyTheme.radii.segmentSelected
-                    } else {
-                        SynergyTheme.radii.pill
+                    .padding(SynergyTheme.spacing.xxs)
+                    .drawBehind {
+                        if (targets.isNotEmpty()) {
+                            val slotWidth = size.width / targets.size.toFloat()
+                            val offsetX = (slotWidth * thumbIndexState.value)
+                                .coerceIn(0f, (size.width - slotWidth).coerceAtLeast(0f))
+                            val cornerPx = thumbCornerState.value
+                                .coerceAtLeast(zeroRadius)
+                                .toPx()
+                                .coerceAtMost(size.height * 0.5f)
+                            drawRoundRect(
+                                color = thumbColorState.value,
+                                topLeft = Offset(offsetX, 0f),
+                                size = Size(slotWidth, size.height),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            )
+                        }
                     },
-                    animationSpec = SynergyMotion.spatialFast(),
-                    label = "eq_target_thumb_corner",
-                )
-                val thumbColor by animateColorAsState(
-                    targetValue = MaterialTheme.colorScheme.primaryContainer,
-                    animationSpec = SynergyMotion.effectsFast(),
-                    label = "eq_target_thumb_color",
-                )
-
-                Box(
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
+                        .selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val thumbShape = RoundedCornerShape(thumbCorner)
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
-                            .width(slotWidth)
-                            .fillMaxHeight()
-                            .clip(thumbShape)
-                            .drawBehind { drawRect(thumbColor) },
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectableGroup(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        targets.forEach { target ->
-                            val isSelected = target == selectedTarget
-                            val isEnabled = target == EqEngineTarget.PHONE || hasDeviceEq
-                            val label = when (target) {
-                                EqEngineTarget.DEVICE -> "On your earbuds"
-                                EqEngineTarget.PHONE -> "On this phone"
-                            }
-                            val iconRes = when (target) {
-                                EqEngineTarget.DEVICE -> SynergyIcons.Earbuds
-                                EqEngineTarget.PHONE -> SynergyIcons.Equalizer
-                            }
-                            val contentColor = when {
-                                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-                                isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                    alpha = DISABLED_ALPHA,
-                                )
-                            }
-                            val itemShape = RoundedCornerShape(
-                                if (isSelected) thumbCorner else SynergyTheme.radii.pill,
+                    targets.forEach { target ->
+                        val isSelected = target == selectedTarget
+                        val isEnabled = target == EqEngineTarget.PHONE || hasDeviceEq
+                        val label = when (target) {
+                            EqEngineTarget.DEVICE -> "On your earbuds"
+                            EqEngineTarget.PHONE -> "On this phone"
+                        }
+                        val iconRes = when (target) {
+                            EqEngineTarget.DEVICE -> SynergyIcons.Earbuds
+                            EqEngineTarget.PHONE -> SynergyIcons.Equalizer
+                        }
+                        val contentColor = when {
+                            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = DISABLED_ALPHA,
                             )
+                        }
 
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget)
-                                    .clip(itemShape)
-                                    .alpha(if (isEnabled) 1f else DISABLED_ALPHA)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget)
+                                .clip(segmentClipShape)
+                                .alpha(if (isEnabled) 1f else DISABLED_ALPHA)
                                     .clickable(enabled = isEnabled) {
                                         if (hapticsEnabled) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -650,17 +651,16 @@ private fun EngineTargetSection(
                                     painter = painterResource(iconRes),
                                     contentDescription = null,
                                     tint = contentColor,
-                                    modifier = Modifier.size(SynergyTheme.spacing.md),
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = contentColor,
-                                    maxLines = 2,
-                                    textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                modifier = Modifier.size(SynergyTheme.spacing.md),
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = contentColor,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

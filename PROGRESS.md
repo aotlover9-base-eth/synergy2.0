@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc1`):** **CI GREEN (`52575701237`)** — signed release APK published; awaiting owner hardware verification on physical devices before tagging `v1.0.0`.
+- **M4 — Extras, polish, and release (`m4-rc2`):** Fix negative-corner-radius crash on theme/noise-mode/strength/EQ-target switches + optimize motion transitions, draw-phase Canvas reads, and `SharedTransitionLayout` performance; building `m4-rc2` on GitHub Actions.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
@@ -9,12 +9,11 @@
 - [x] **M1 Gate (`m1-rc4`)** CI green & installed on `f86d51c1`
 - [x] **M2 Gate (`m2-rc3`)** CI green (`run 52562516747`) & release APK installed on `f86d51c1`
 - [x] **M3 Gate (`m3-rc5`)** CI green (`run 52573515338`) — GitHub pre-release APK published
-- [x] **M4 Gate (`m4-rc1`)** CI green (`run 52575701237`) — signed pre-release APK published (`SynergyApplication`, `SynergyConnectionService`, `SynergyQuickSettingsTileService`, `SynergyGlanceWidget`, `ConnectPopupOverlayManager`, `AutoEqCoordinator`, Baseline Profile, R8 rules, `README.md`, `CHANGELOG.md`, `M4SystemExtrasTest`)
+- [x] **M4 Gate (`m4-rc1`)** CI green (`run 52575701237`) — owner testing found button/theme-switch crash + sluggish transitions -> fixed for `m4-rc2`
 
 ## Next
-- [ ] Install `m4-rc1` APK on phone and run full §18.3 hardware verification checklist (Galaxy Buds2, Redmi Buds 6, Bluetooth speaker, tile, widget, ongoing notification, pop-up, 10-minute screen-off check)
-- [ ] Fix any hardware findings (if any) via Diagnostics logs, then set final `1.0.0` versionName and tag `v1.0.0`
-- [ ] **M4 — Extras, polish, release:** Foreground service, ongoing notification, Quick Settings tile, Glance widget, Connect pop-up, auto-EQ on connect, baseline profile, R8 rules, `README.md`, `CHANGELOG.md` -> `v1.0.0`
+- [ ] Watch `m4-rc2` CI green, install signed release APK, and verify theme switch, all buttons, and 120Hz animations on hardware
+- [ ] Run full §18.3 hardware verification checklist (Galaxy Buds2, Redmi Buds 6, Bluetooth speaker, tile, widget, ongoing notification, pop-up, 10-minute screen-off check), then tag `v1.0.0`
 
 ## Open Problems & Risks
 - Local `gradle` is not installed; CI runs on `ubuntu-latest` with Gradle `9.9.4`.

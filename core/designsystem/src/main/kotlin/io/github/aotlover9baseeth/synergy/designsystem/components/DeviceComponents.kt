@@ -19,19 +19,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -73,7 +72,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import io.github.aotlover9baseeth.synergy.designsystem.icons.SynergyIcons
 import io.github.aotlover9baseeth.synergy.designsystem.illustrations.DeviceIllustration
 import io.github.aotlover9baseeth.synergy.designsystem.illustrations.DeviceIllustrationKind
@@ -181,7 +180,7 @@ fun BatteryRing(
     } else {
         0f
     }
-    val animatedSweep by animateFloatAsState(
+    val animatedSweepState = animateFloatAsState(
         targetValue = targetSweep,
         animationSpec = SynergyMotion.spatialDefault(),
         label = "battery_sweep",
@@ -204,9 +203,9 @@ fun BatteryRing(
         }
     }
 
-    val chargingHighlightOffset = if (isCharging && !reducedMotion) {
+    val chargingHighlightAngleState = if (isCharging && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "battery_charging")
-        val angle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = FULL_CIRCLE_DEGREES,
             animationSpec = infiniteRepeatable(
@@ -218,9 +217,8 @@ fun BatteryRing(
             ),
             label = "battery_charging_angle",
         )
-        angle
     } else {
-        0f
+        null
     }
 
     val ringSize = SynergyTheme.spacing.minTouchTarget + SynergyTheme.spacing.xs
@@ -258,6 +256,7 @@ fun BatteryRing(
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val animatedSweep = animatedSweepState.value
                 val strokePx = strokeWidthDp.toPx()
                 val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
                 drawArc(
@@ -275,10 +274,10 @@ fun BatteryRing(
                         useCenter = false,
                         style = stroke,
                     )
-                    if (isCharging && !reducedMotion) {
+                    if (isCharging && !reducedMotion && chargingHighlightAngleState != null) {
                         val highlightSweep = minOf(CHARGING_HIGHLIGHT_SWEEP, animatedSweep)
                         val maxTravel = (animatedSweep - highlightSweep).coerceAtLeast(0f)
-                        val travelProgress = chargingHighlightOffset / FULL_CIRCLE_DEGREES
+                        val travelProgress = chargingHighlightAngleState.value / FULL_CIRCLE_DEGREES
                         drawArc(
                             color = chargingHighlightColor,
                             startAngle = RING_START_ANGLE + (maxTravel * travelProgress),
@@ -346,7 +345,7 @@ fun NoiseModeSwitch(
     val compactLabels = modes.size >= 4
 
     val (targetAccent, targetOnAccent) = noiseModePalette(activeMode)
-    val animatedThumbColor by animateColorAsState(
+    val thumbColorState = animateColorAsState(
         targetValue = if (enabled) targetAccent else MaterialTheme.colorScheme.surfaceContainerHighest,
         animationSpec = SynergyMotion.effectsFast(),
         label = "noise_thumb_color",
@@ -361,25 +360,41 @@ fun NoiseModeSwitch(
         label = "noise_selected_content",
     )
 
-    val pendingAlpha = if (pendingMode != null) {
-        if (reducedMotion) {
-            REDUCED_PENDING_ALPHA
-        } else {
-            val transition = rememberInfiniteTransition(label = "noise_pending_shimmer")
-            val alpha by transition.animateFloat(
-                initialValue = 1f,
-                targetValue = PENDING_ALPHA_MIN,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = SynergyMotion.PENDING_PULSE_DURATION_MS / 2),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "noise_pending_alpha",
-            )
-            alpha
-        }
+    val pendingAlphaState = if (pendingMode != null && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "noise_pending_shimmer")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = PENDING_ALPHA_MIN,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = SynergyMotion.PENDING_PULSE_DURATION_MS / 2),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "noise_pending_alpha",
+        )
     } else {
-        1f
+        null
     }
+
+    val thumbIndexState = animateFloatAsState(
+        targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
+        animationSpec = SynergyMotion.spatialFast(),
+        label = "noise_thumb_index",
+    )
+    val targetThumbCorner = when {
+        pendingMode != null -> SynergyTheme.radii.segmentSelected
+        activeMode == NoiseMode.NOISE_CANCELLING || activeMode == NoiseMode.ADAPTIVE ->
+            SynergyTheme.radii.segmentSelected
+        else -> SynergyTheme.radii.pillAnimated
+    }
+    val thumbCornerRadiusState = animateDpAsState(
+        targetValue = targetThumbCorner,
+        animationSpec = SynergyMotion.spatialFast(),
+        label = "noise_thumb_corner",
+    )
+    val segmentClipShape = remember(SynergyTheme.radii.segmentSelected) {
+        RoundedCornerShape(SynergyTheme.radii.segmentSelected)
+    }
+    val isPendingActive = activeMode == pendingMode
 
     Surface(
         modifier = modifier
@@ -388,121 +403,101 @@ fun NoiseModeSwitch(
         shape = RoundedCornerShape(SynergyTheme.radii.pill),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(SynergyTheme.spacing.xxs),
+                .padding(SynergyTheme.spacing.xxs)
+                .drawBehind {
+                    if (selectedIndex >= 0 && modes.isNotEmpty()) {
+                        val slotWidth = size.width / modes.size.toFloat()
+                        val offsetX = (slotWidth * thumbIndexState.value)
+                            .coerceIn(0f, (size.width - slotWidth).coerceAtLeast(0f))
+                        val cornerPx = thumbCornerRadiusState.value
+                            .coerceAtLeast(0.dp)
+                            .toPx()
+                            .coerceAtMost(size.height * 0.5f)
+                        val thumbAlpha = when {
+                            isPendingActive && reducedMotion -> REDUCED_PENDING_ALPHA
+                            isPendingActive && pendingAlphaState != null -> pendingAlphaState.value
+                            else -> 1f
+                        }
+                        drawRoundRect(
+                            color = thumbColorState.value,
+                            topLeft = Offset(offsetX, 0f),
+                            size = Size(slotWidth, size.height),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            alpha = thumbAlpha,
+                        )
+                    }
+                },
         ) {
-            val slotWidth = maxWidth / modes.size
-            val thumbWidth by animateDpAsState(
-                targetValue = slotWidth,
-                animationSpec = SynergyMotion.spatialFast(),
-                label = "noise_thumb_width",
-            )
-            val thumbOffsetX by animateDpAsState(
-                targetValue = slotWidth * selectedIndex.coerceAtLeast(0),
-                animationSpec = SynergyMotion.spatialFast(),
-                label = "noise_thumb_offset",
-            )
-            val targetThumbCorner = when {
-                pendingMode != null -> SynergyTheme.radii.segmentSelected
-                activeMode == NoiseMode.NOISE_CANCELLING || activeMode == NoiseMode.ADAPTIVE ->
-                    SynergyTheme.radii.segmentSelected
-                else -> SynergyTheme.radii.pill
-            }
-            val thumbCornerRadius by animateDpAsState(
-                targetValue = targetThumbCorner,
-                animationSpec = SynergyMotion.spatialFast(),
-                label = "noise_thumb_corner",
-            )
-
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (selectedIndex >= 0) {
-                    val thumbShape = RoundedCornerShape(thumbCornerRadius)
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
-                            .width(thumbWidth)
-                            .fillMaxHeight()
-                            .graphicsLayer {
-                                alpha = if (activeMode == pendingMode) pendingAlpha else 1f
-                            }
-                            .clip(thumbShape)
-                            .drawBehind { drawRect(animatedThumbColor) },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectableGroup(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    modes.forEach { mode ->
-                        val isSelected = mode == activeMode
-                        val isPendingSegment = mode == pendingMode
-                        val (labelText, iconRes) = noiseModeDescriptor(mode, compact = compactLabels)
-                        val contentColor = when {
-                            isSelected -> animatedSelectedContentColor
-                            enabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                alpha = DISABLED_CONTENT_ALPHA,
-                            )
-                        }
-                        val itemShape = RoundedCornerShape(
-                            if (isSelected) thumbCornerRadius else SynergyTheme.radii.pill,
+                modes.forEach { mode ->
+                    val isSelected = mode == activeMode
+                    val isPendingSegment = mode == pendingMode
+                    val (labelText, iconRes) = noiseModeDescriptor(mode, compact = compactLabels)
+                    val contentColor = when {
+                        isSelected -> animatedSelectedContentColor
+                        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                            alpha = DISABLED_CONTENT_ALPHA,
                         )
+                    }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget)
-                                .clip(itemShape)
-                                .clickable(enabled = enabled) {
-                                    if (hapticsEnabled) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelect(mode)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = SynergyTheme.spacing.minTouchTarget)
+                            .clip(segmentClipShape)
+                            .clickable(enabled = enabled) {
+                                if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                .semantics {
-                                    role = Role.RadioButton
-                                    selected = isSelected
-                                    if (isPendingSegment) {
-                                        stateDescription = "Updating"
-                                    }
+                                onSelect(mode)
+                            }
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = isSelected
+                                if (isPendingSegment) {
+                                    stateDescription = "Updating"
                                 }
-                                .graphicsLayer {
-                                    alpha = if (isPendingSegment) pendingAlpha else 1f
+                            }
+                            .graphicsLayer {
+                                alpha = when {
+                                    isPendingSegment && reducedMotion -> REDUCED_PENDING_ALPHA
+                                    isPendingSegment && pendingAlphaState != null -> pendingAlphaState.value
+                                    else -> 1f
                                 }
-                                .padding(
-                                    horizontal = SynergyTheme.spacing.xxs,
-                                    vertical = SynergyTheme.spacing.xs,
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(
-                                SynergyTheme.spacing.xxs,
-                                Alignment.CenterVertically,
+                            }
+                            .padding(
+                                horizontal = SynergyTheme.spacing.xxs,
+                                vertical = SynergyTheme.spacing.xs,
                             ),
-                        ) {
-                            Icon(
-                                painter = painterResource(iconRes),
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(SynergyTheme.spacing.screenMargin),
-                            )
-                            Text(
-                                text = labelText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(
+                            SynergyTheme.spacing.xxs,
+                            Alignment.CenterVertically,
+                        ),
+                    ) {
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(SynergyTheme.spacing.screenMargin),
+                        )
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -543,13 +538,14 @@ fun StrengthSelector(
             val targetCorner = when {
                 isPressed -> SynergyTheme.radii.sm
                 isSelected -> SynergyTheme.radii.segmentSelected
-                else -> SynergyTheme.radii.pill
+                else -> SynergyTheme.radii.pillAnimated
             }
             val cornerRadius by animateDpAsState(
                 targetValue = targetCorner,
                 animationSpec = SynergyMotion.spatialFast(),
                 label = "strength_corner",
             )
+            val safeCornerRadius = cornerRadius.coerceAtLeast(0.dp)
             val containerColor by animateColorAsState(
                 targetValue = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer
@@ -585,7 +581,7 @@ fun StrengthSelector(
                 },
                 enabled = enabled,
                 interactionSource = interactionSource,
-                shape = RoundedCornerShape(cornerRadius),
+                shape = RoundedCornerShape(safeCornerRadius),
                 color = containerColor,
                 contentColor = contentColor,
             ) {
@@ -656,11 +652,12 @@ fun HeroDeviceCard(
 ) {
     val activeMode = pendingNoiseMode ?: noiseMode
     val (modeAccent, _) = noiseModePalette(activeMode)
-    val animatedGlowColor by animateColorAsState(
+    val glowColorState = animateColorAsState(
         targetValue = if (isConnected) modeAccent else MaterialTheme.colorScheme.outlineVariant,
         animationSpec = SynergyMotion.effectsDefault(),
         label = "hero_glow",
     )
+    val glowBrushCache = remember { RadialGlowBrushCache() }
 
     val hasDualBatteries = batteryLeft != null || batteryRight != null || batteryCase != null
     val hasAnyBattery = hasDualBatteries || batterySingle != null
@@ -676,12 +673,8 @@ fun HeroDeviceCard(
                 .fillMaxWidth()
                 .drawBehind {
                     drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                animatedGlowColor.copy(alpha = 0.14f),
-                                animatedGlowColor.copy(alpha = 0.03f),
-                                Color.Transparent,
-                            ),
+                        brush = glowBrushCache.getOrCreate(
+                            color = glowColorState.value,
                             radius = size.maxDimension * 0.65f,
                         ),
                     )
@@ -1343,6 +1336,32 @@ private fun noiseModeDescriptor(mode: NoiseMode, compact: Boolean): Pair<String,
     NoiseMode.OFF -> "Normal" to SynergyIcons.Normal
     NoiseMode.TRANSPARENCY -> (if (compact) "Transp." else "Transparency") to SynergyIcons.Transparency
     NoiseMode.ADAPTIVE -> "Adaptive" to SynergyIcons.Adaptive
+}
+
+private class RadialGlowBrushCache {
+    private var lastColor: Color = Color.Unspecified
+    private var lastRadius: Float = -1f
+    private var cachedBrush: Brush? = null
+
+    fun getOrCreate(color: Color, radius: Float): Brush {
+        val safeRadius = radius.coerceAtLeast(1f)
+        val existing = cachedBrush
+        if (existing != null && lastColor == color && lastRadius == safeRadius) {
+            return existing
+        }
+        val created = Brush.radialGradient(
+            colors = listOf(
+                color.copy(alpha = 0.14f),
+                color.copy(alpha = 0.03f),
+                Color.Transparent,
+            ),
+            radius = safeRadius,
+        )
+        lastColor = color
+        lastRadius = safeRadius
+        cachedBrush = created
+        return created
+    }
 }
 
 @Composable

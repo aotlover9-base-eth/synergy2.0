@@ -445,7 +445,11 @@ private fun ThemeModeOptionChip(
     val hapticsEnabled = SynergyTheme.hapticsEnabled
     val haptic = LocalHapticFeedback.current
     val cornerRadius by animateDpAsState(
-        targetValue = if (selected) SynergyTheme.radii.segmentSelected else SynergyTheme.radii.pill,
+        targetValue = if (selected) {
+            SynergyTheme.radii.segmentSelected
+        } else {
+            SynergyTheme.radii.pillAnimated
+        },
         animationSpec = SynergyMotion.spatialFast(),
         label = "settingsOptionCorner",
     )
@@ -475,7 +479,7 @@ private fun ThemeModeOptionChip(
             }
             onClick()
         },
-        shape = RoundedCornerShape(cornerRadius),
+        shape = RoundedCornerShape(cornerRadius.coerceAtLeast(SynergyTheme.radii.zero)),
         color = containerColor,
         contentColor = contentColor,
         modifier = Modifier

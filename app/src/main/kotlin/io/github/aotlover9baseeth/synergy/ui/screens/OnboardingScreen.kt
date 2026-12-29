@@ -713,7 +713,7 @@ private fun PagerDotIndicators(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(dotWidth)
+                        .width(dotWidth.coerceAtLeast(SynergyTheme.spacing.xs))
                         .height(SynergyTheme.spacing.xs)
                         .clip(CircleShape)
                         .background(dotColor),
