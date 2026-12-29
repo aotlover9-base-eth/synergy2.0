@@ -8,6 +8,16 @@
     public <init>();
 }
 
+# Keep Room databases and generated _Impl constructors under R8 full mode (used by WorkManager / Glance)
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+    <methods>;
+}
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>(...);
+    *;
+}
+
 # Keep Android service and widget entry points
 -keep class io.github.aotlover9baseeth.synergy.SynergyApplication
 -keep class io.github.aotlover9baseeth.synergy.MainActivity

@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc3`):** **CI GREEN (`run 52578834075`, `131/131` tests, `0` failures, `0` skipped)** — `1.0.0-rc2` signed release APK installed on `f86d51c1` (`24069PC21I`); awaiting owner verification of theme switch, button stability, motion smoothness, and §18.3 hardware checklist before `v1.0.0`.
+- **M4 — Extras, polish, and release (`m4-rc4`):** Fixed R8 full-mode stripping of `WorkDatabase_Impl.<init>()` on startup (`proguard-rules.pro`), building `m4-rc4` (`versionCode=4`) on GitHub Actions.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
