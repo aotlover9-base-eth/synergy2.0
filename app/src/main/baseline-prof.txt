@@ -1,0 +1,22 @@
+# Synergy hand-written ART Baseline Profile for cold startup and core interactions
+
+HSPLio/github/aotlover9baseeth/synergy/SynergyApplication;-><init>()V
+HSPLio/github/aotlover9baseeth/synergy/SynergyApplication;->onCreate()V
+HSPLio/github/aotlover9baseeth/synergy/MainActivity;-><init>()V
+HSPLio/github/aotlover9baseeth/synergy/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLio/github/aotlover9baseeth/synergy/MainActivity;->onResume()V
+HSPLio/github/aotlover9baseeth/synergy/di/SynergyContainer;-><init>(Landroid/content/Context;)V
+HSPLio/github/aotlover9baseeth/synergy/data/SynergyPreferencesStore;-><init>(Landroid/content/Context;)V
+HSPLio/github/aotlover9baseeth/synergy/data/LiveBluetoothRepository;-><init>(Landroid/content/Context;Lio/github/aotlover9baseeth/synergy/bluetooth/AndroidBluetoothInventory;Lio/github/aotlover9baseeth/synergy/bluetooth/CompanionPairingManager;Lkotlinx/coroutines/CoroutineDispatcher;Lio/github/aotlover9baseeth/synergy/bluetooth/RfcommConnector;)V
+HSPLio/github/aotlover9baseeth/synergy/data/HybridDeviceRepository;->setNoiseMode(Ljava/lang/String;Lio/github/aotlover9baseeth/synergy/protocol/NoiseMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+HSPLio/github/aotlover9baseeth/synergy/ui/navigation/SynergyNavHostKt;->SynergyNavHost(Lio/github/aotlover9baseeth/synergy/di/SynergyContainer;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLio/github/aotlover9baseeth/synergy/ui/screens/HomeScreenKt;->HomeScreen(Lio/github/aotlover9baseeth/synergy/ui/state/HomeUiState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Landroidx/compose/animation/SharedTransitionScope;Landroidx/compose/animation/AnimatedVisibilityScope;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLio/github/aotlover9baseeth/synergy/ui/screens/DeviceDetailScreenKt;->DeviceDetailScreen**(**)**V
+HSPLio/github/aotlover9baseeth/synergy/ui/screens/EqualizerScreenKt;->EqualizerScreen**(**)**V
+HSPLio/github/aotlover9baseeth/synergy/designsystem/theme/SynergyThemeKt;->SynergyTheme**(**)**V
+HSPLio/github/aotlover9baseeth/synergy/designsystem/components/DeviceComponentsKt;->NoiseModeSwitch**(**)**V
+HSPLio/github/aotlover9baseeth/synergy/designsystem/components/DeviceComponentsKt;->BatteryRing**(**)**V
+HSPLio/github/aotlover9baseeth/synergy/service/SynergyConnectionService;->onStartCommand(Landroid/content/Intent;II)I
+HSPLio/github/aotlover9baseeth/synergy/tile/SynergyQuickSettingsTileService;->onStartListening()V
+HSPLio/github/aotlover9baseeth/synergy/tile/SynergyQuickSettingsTileService;->onClick()V
+HSPLio/github/aotlover9baseeth/synergy/widget/SynergyGlanceWidget;->provideGlance(Landroid/content/Context;Landroidx/glance/GlanceId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

@@ -3,4 +3,10 @@
     <string name="app_name">Synergy</string>
     <string name="copied_redacted_report">Redacted report copied</string>
     <string name="bluetooth_settings_unavailable">Unable to open Bluetooth settings</string>
+    <string name="tile_noise_mode_label">Synergy ANC</string>
+    <string name="widget_description">Shows active Bluetooth audio battery and switches noise control modes.</string>
+    <string name="channel_connection_name">Connected device controls</string>
+    <string name="channel_connection_description">Ongoing notification with battery and quick noise-control actions while supported earbuds are connected.</string>
+    <string name="channel_popup_name">Connect alerts</string>
+    <string name="channel_popup_description">Fallback heads-up notification when connect pop-up overlay permission is not granted.</string>
 </resources>

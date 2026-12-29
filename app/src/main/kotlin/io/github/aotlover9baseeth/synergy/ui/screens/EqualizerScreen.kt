@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import io.github.aotlover9baseeth.synergy.audio.EqBuiltInPresets
 import io.github.aotlover9baseeth.synergy.audio.EqPreset
 import io.github.aotlover9baseeth.synergy.designsystem.components.EqCurveEditor
@@ -581,7 +582,7 @@ private fun EngineTargetSection(
                     val thumbShape = RoundedCornerShape(thumbCorner)
                     Box(
                         modifier = Modifier
-                            .offset(x = thumbOffsetX)
+                            .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
                             .width(slotWidth)
                             .fillMaxHeight()
                             .clip(thumbShape)

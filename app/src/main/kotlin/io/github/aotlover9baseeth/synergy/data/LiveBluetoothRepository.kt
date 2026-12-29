@@ -332,6 +332,18 @@ class LiveBluetoothRepository(
     }
 
     /**
+     * Records an app-level diagnostic message (redacted against MAC leaks) into [diagnosticLogs].
+     */
+    fun recordSystemDiagnostic(message: String, deviceId: String? = null) {
+        appendLog(
+            level = DiagnosticLevel.INFO,
+            tag = TAG,
+            message = message,
+            deviceId = deviceId,
+        )
+    }
+
+    /**
      * Returns the masked MAC address (`XX:XX:XX:XX:AB:CD`) for [deviceId], or
      * `"XX:XX:XX:XX:XX:XX"` if unavailable.
      */

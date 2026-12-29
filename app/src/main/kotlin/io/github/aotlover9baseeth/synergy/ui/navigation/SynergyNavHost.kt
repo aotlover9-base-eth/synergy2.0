@@ -107,6 +107,10 @@ fun SynergyNavHost(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { _ ->
@@ -147,14 +151,16 @@ fun SynergyNavHost(
         mutableStateOf(
             container.repository.managedDevices.value
                 .filter { it.isConnected }
-                .mapTo(mutableSetOf()) { it.id },
+                .map { it.id }
+                .toSet(),
         )
     }
 
     LaunchedEffect(currentDevices, appSettings.connectPopupEnabled, appSettings.demoModeEnabled) {
         val currentConnectedIds = currentDevices
             .filter { it.isConnected }
-            .mapTo(mutableSetOf()) { it.id }
+            .map { it.id }
+            .toSet()
 
         if (appSettings.demoModeEnabled != lastDemoMode) {
             lastDemoMode = appSettings.demoModeEnabled
@@ -454,8 +460,31 @@ fun SynergyNavHost(
                         onSelectColorSource = settingsViewModel::setColorSource,
                         onToggleHaptics = settingsViewModel::setHapticsEnabled,
                         onToggleReduceMotion = settingsViewModel::setReduceMotion,
-                        onToggleConnectPopup = settingsViewModel::setConnectPopupEnabled,
-                        onToggleOngoingNotification = settingsViewModel::setOngoingNotificationEnabled,
+                        onToggleConnectPopup = { enabled ->
+                            settingsViewModel.setConnectPopupEnabled(enabled)
+                            if (enabled && !android.provider.Settings.canDrawOverlays(context)) {
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                        },
+                        onToggleOngoingNotification = { enabled ->
+                            settingsViewModel.setOngoingNotificationEnabled(enabled)
+                            if (enabled &&
+                                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
                         onToggleAutoApplyEq = settingsViewModel::setAutoApplyEq,
                         onToggleDemoMode = settingsViewModel::setDemoModeEnabled,
                         onPreviewConnectPopup = {

@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.aotlover9baseeth.synergy"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-m0"
+        versionCode = 2
+        versionName = "1.0.0-rc1"
     }
 
     signingConfigs {
@@ -78,6 +78,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+    implementation(libs.androidx.profileinstaller)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

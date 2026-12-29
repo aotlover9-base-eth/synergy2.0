@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import io.github.aotlover9baseeth.synergy.designsystem.icons.SynergyIcons
 import io.github.aotlover9baseeth.synergy.designsystem.illustrations.DeviceIllustration
 import io.github.aotlover9baseeth.synergy.designsystem.illustrations.DeviceIllustrationKind
@@ -424,7 +425,7 @@ fun NoiseModeSwitch(
                     val thumbShape = RoundedCornerShape(thumbCornerRadius)
                     Box(
                         modifier = Modifier
-                            .offset(x = thumbOffsetX)
+                            .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
                             .width(thumbWidth)
                             .fillMaxHeight()
                             .graphicsLayer {
