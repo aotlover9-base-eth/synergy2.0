@@ -1,7 +1,7 @@
 # Synergy Progress
 
 ## Current Milestone
-- **M4 — Extras, polish, and release (`m4-rc6`):** Fixed `DeviceKind` import in `LiveBluetoothRepository` and hoisted `remember` out of `LazyListScope` in `ScanScreen` (`versionCode=5`, `1.0.0-rc4`), building `m4-rc6` on GitHub Actions.
+- **M4 — Extras, polish, and release (`m4-rc6`):** **CI GREEN (`run 52585014146`, `18` suites, `131/131` tests, `0` failures, `0` skipped)** — fixed empty `CompanionDeviceManager` chooser (`BluetoothDeviceFilter` + `BluetoothLeDeviceFilter` without strict unbonded UUID exclusion, stop active scan before launching CDM), added Classic Bluetooth inquiry (`ACTION_FOUND`) alongside BLE scan, fixed `ScanViewModel.isScanning` live tracking, and split Scan screen into `"Available to pair"` (`Pair`) vs `"Already paired on this phone"` (`Open`); signed release APK `1.0.0-rc4` (`versionCode=5`) published on GitHub (`m4-rc6`), awaiting owner device testing.
 
 ## Completed
 - [x] **M0 Gate (`m0-rc2`)** green & verified on `f86d51c1`
